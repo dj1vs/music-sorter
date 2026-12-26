@@ -1,0 +1,79 @@
+name: Tests and GitHub Pages
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pages: read
+    outputs:
+      pages_mode: ${{ steps.pages.outputs.mode }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install native FFmpeg for test audio
+        run: |
+          if ! command -v ffmpeg; then
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg
+          fi
+      - name: Install build and browser test dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Run desktop tests
+        run: python3 -B -m unittest discover -s tests -v
+      - name: Run JavaScript tests
+        run: npm test
+      - name: Package the static site
+        run: npm run build
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Test the site with real WebAssembly and browser storage
+        run: npm run test:browser
+      - name: Check whether Pages uses a custom workflow
+        if: github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch
+        id: pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if mode=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type); then
+            echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Could not read the Pages publishing source. Check Settings → Pages."
+          fi
+      - name: Upload the tested Pages artifact
+        if: steps.pages.outputs.mode == 'workflow'
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: ./dist
+
+  deploy:
+    if: needs.test.outputs.pages_mode == 'workflow'
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    concurrency:
+      group: github-pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.published.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@v5
+      - name: Publish to GitHub Pages
+        id: published
+        uses: actions/deploy-pages@v4
