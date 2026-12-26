@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Организация музыкальной коллекции и редактирование тегов в браузере.">
+  <title>Music Sorter</title>
+  <link rel="stylesheet" href="./assets/styles.css">
+  <script type="module" src="./assets/app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="top-inner">
+      <a class="brand" href="./" aria-label="Music Sorter, главная"><span class="brand-mark" aria-hidden="true">♪</span>Music Sorter</a>
+      <button id="reserve" class="quiet top-button" type="button">Резервные партии</button>
+    </div>
+  </header>
+  <main>
+    <section class="heading" aria-labelledby="page-title">
+      <div>
+        <h1 id="page-title">Музыкальная коллекция</h1>
+        <p>Проверьте теги и пути перед импортом треков.</p>
+      </div>
+      <label class="safe-toggle"><input id="safe" type="checkbox" checked> Безопасный режим</label>
+    </section>
+    <p id="unsupported" class="notice" hidden>Для работы с папками откройте сайт в актуальном Chrome или Edge через HTTPS или localhost.</p>
+
+    <section class="locations" aria-label="Папки и файлы">
+      <div class="location">
+        <div class="location-icon" aria-hidden="true">↗</div>
+        <div class="location-main"><h2>Источники</h2><p id="source-label">Папки и файлы с новой музыкой</p></div>
+        <div class="location-actions">
+          <button id="add-files" type="button">Файлы…</button>
+          <button id="add-folder" type="button">Папка…</button>
+          <button id="show-sources" class="quiet" type="button" disabled>Список</button>
+        </div>
+      </div>
+      <div class="location">
+        <div class="location-icon destination-icon" aria-hidden="true">↓</div>
+        <div class="location-main"><h2>Коллекция</h2><p id="collection-label">Папка для отсортированной музыки</p></div>
+        <div class="location-actions"><button id="choose-collection" type="button">Выбрать папку…</button></div>
+      </div>
+    </section>
+
+    <div class="toolbar" aria-label="Действия со списком">
+      <button id="scan" class="primary" type="button" disabled>Анализировать</button>
+      <button id="structure" type="button" disabled>Структура папок</button>
+      <button id="exclude" class="quiet" type="button" disabled>Убрать из списка</button>
+      <button id="conflict" class="warning" type="button" hidden>Действия с конфликтом…</button>
+      <span id="counts" class="counts" aria-live="polite"></span>
+    </div>
+
+    <div class="workspace">
+      <section class="track-panel" aria-labelledby="tracks-title">
+        <div class="panel-heading"><h2 id="tracks-title">Треки</h2><span id="selected-count" class="muted"></span></div>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th class="select-col"><input id="select-all" type="checkbox" aria-label="Выбрать все треки" disabled></th><th>Файл / Title</th><th>Artist</th><th>Album</th><th>№</th><th>Статус</th></tr></thead>
+            <tbody id="rows"></tbody>
+          </table>
+          <div id="empty" class="empty">
+            <span class="empty-icon" aria-hidden="true">≋</span>
+            <h3>Пока нет треков</h3>
+            <p>Добавьте музыку и нажмите «Анализировать».</p>
+          </div>
+        </div>
+      </section>
+
+      <aside class="editor" aria-labelledby="editor-title">
+        <div class="panel-heading"><h2 id="editor-title">Редактор тегов</h2><span id="edit-source" class="muted selected-name"></span></div>
+        <form id="editor-form">
+          <fieldset id="editor-fields" disabled>
+            <label class="single"><input id="single" type="checkbox"> Однотрековый релиз</label>
+            <div class="tag-field"><label for="title">Title</label><span id="origin-title"></span><input id="title" name="title" autocomplete="off"></div>
+            <div class="tag-field"><label for="artist">Artist</label><span id="origin-artist"></span><input id="artist" name="artist" autocomplete="off"></div>
+            <div class="tag-field"><label for="album_artist">Album Artist</label><span id="origin-album_artist"></span><input id="album_artist" name="album_artist" autocomplete="off"></div>
+            <div class="tag-field"><label for="album">Album</label><span id="origin-album"></span><input id="album" name="album" autocomplete="off"></div>
+            <div class="tag-field"><label for="track">Track</label><span id="origin-track"></span><input id="track" name="track" autocomplete="off" placeholder="02 или 02/12"></div>
+            <div class="cover-control">
+              <div class="cover-box"><span id="cover-empty" aria-hidden="true">♪</span><img id="cover-image" alt="Обложка трека" hidden></div>
+              <div><p id="cover-origin" class="muted">Обложка</p><button id="cover" type="button">Выбрать обложку…</button></div>
+            </div>
+            <div class="editor-actions">
+              <button type="submit" id="apply">Применить</button>
+              <button type="button" id="lookup">Поиск релиза…</button>
+              <button type="button" id="link-folder" class="quiet" hidden>Подключить папку трека…</button>
+              <button type="button" id="download" class="quiet" hidden>Скачать копию</button>
+            </div>
+          </fieldset>
+          <p id="edit-note" class="field-note"></p>
+        </form>
+      </aside>
+    </div>
+
+    <footer class="action-bar">
+      <div class="action-info"><p id="status" role="status" aria-live="polite">Выберите файлы или папку с музыкой.</p><p id="path" class="output-path"></p></div>
+      <div class="actions"><button id="stage" type="button" disabled>Подготовить копии</button><button id="import" class="primary" type="button" disabled>Импортировать</button></div>
+    </footer>
+  </main>
+  <dialog id="modal" aria-labelledby="modal-title">
+    <header class="dialog-header"><h2 id="modal-title"></h2><form method="dialog"><button class="quiet" aria-label="Закрыть">×</button></form></header>
+    <div id="modal-body" class="dialog-body"></div>
+  </dialog>
+  <input id="genius-page-file" type="file" accept=".html,.htm,text/html" hidden>
+</body>
+</html>
