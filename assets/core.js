@@ -1,5 +1,5 @@
 export const FORMATS = ['.mp3', '.flac', '.m4a', '.ogg', '.oga', '.opus', '.wav'];
-export const FIELDS = { title: 'Title', artist: 'Artist', album_artist: 'Album Artist', album: 'Album', track: 'Track' };
+export const FIELDS = { title: 'Title', artist: 'Artist', album_artist: 'Album Artist', album: 'Album', track: 'Track', genre: 'Жанр' };
 const SUFFIXES = new Set([...FORMATS, '.aac', '.aif', '.aiff', '.alac', '.ape', '.m4b', '.mp4', '.wma', '.wv']);
 const EXPORT = /^(?<label>.+)_(?<id>[0-9]{6,12}) - (?<uploader>\S.*)$/u;
 const NUMBERED = /^([0-9]{1,4})\s*[-–—]\s*(\S.*)$/u;
@@ -70,7 +70,7 @@ export function setCover(track, cover) {
 }
 
 export function missing(track) {
-  const required = Object.entries(FIELDS).filter(([key]) => !track.tags[key]).map(([, label]) => label);
+  const required = Object.entries(FIELDS).filter(([key]) => key !== 'genre' && !track.tags[key]).map(([, label]) => label);
   const number = trackNumber(track.tags.track);
   if (track.tags.track && (!number || number > 99)) required.push('Track от 01 до 99');
   if (!track.cover) required.push('обложка');

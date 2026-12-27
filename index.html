@@ -62,6 +62,7 @@
 
     <div class="toolbar" aria-label="Действия со списком">
       <button id="scan" class="primary" type="button" disabled>Анализировать</button>
+      <button id="bulk" type="button" disabled>Массовая правка…</button>
       <button id="structure" type="button" disabled>Структура папок</button>
       <button id="exclude" class="quiet" type="button" disabled>Убрать из списка</button>
       <button id="conflict" class="warning" type="button" hidden>Действия с конфликтом…</button>
@@ -73,7 +74,7 @@
         <div class="panel-heading"><h2 id="tracks-title">Треки</h2><span id="selected-count" class="muted"></span></div>
         <div class="table-scroll">
           <table>
-            <thead><tr><th class="select-col"><input id="select-all" type="checkbox" aria-label="Выбрать все треки" disabled></th><th>Файл / Title</th><th>Artist</th><th>Album</th><th>№</th><th>Статус</th></tr></thead>
+            <thead><tr><th class="select-col"><input id="select-all" type="checkbox" aria-label="Выбрать все треки" disabled></th><th>Файл / Title</th><th>Artist</th><th>Album</th><th>Жанр</th><th>№</th><th>Статус</th></tr></thead>
             <tbody id="rows"></tbody>
           </table>
           <div id="empty" class="empty">
@@ -94,6 +95,7 @@
             <div class="tag-field"><label for="album_artist">Album Artist</label><span id="origin-album_artist"></span><input id="album_artist" name="album_artist" autocomplete="off"></div>
             <div class="tag-field"><label for="album">Album</label><span id="origin-album"></span><input id="album" name="album" autocomplete="off"></div>
             <div class="tag-field"><label for="track">Track</label><span id="origin-track"></span><input id="track" name="track" autocomplete="off" placeholder="02 или 02/12"></div>
+            <div class="tag-field"><label for="genre">Жанр</label><span id="origin-genre"></span><input id="genre" name="genre" autocomplete="off" placeholder="Необязательно"></div>
             <div class="cover-control">
               <div class="cover-box"><span id="cover-empty" aria-hidden="true">♪</span><img id="cover-image" alt="Обложка трека" hidden></div>
               <div><p id="cover-origin" class="muted">Обложка</p><button id="cover" type="button">Выбрать обложку…</button></div>
@@ -115,6 +117,35 @@
       <div class="actions"><button id="stage" type="button" disabled>Подготовить копии</button><button id="import" class="primary" type="button" disabled>Импортировать</button></div>
     </footer>
   </main>
+  <template id="bulk-template">
+    <form class="bulk-form">
+      <label class="bulk-scope"><input type="checkbox" name="onlySelected"> Только выделенные треки <span></span></label>
+      <div class="bulk-modes">
+        <button type="button" data-mode="genre">Похожие жанры</button>
+        <button type="button" data-mode="rename">Переименовать жанр</button>
+        <button type="button" data-mode="artist">Исполнители</button>
+      </div>
+      <p class="muted bulk-hint">Выберите действие. Проверка охватывает текущий список без повторного чтения файлов.</p>
+      <fieldset hidden>
+        <label class="bulk-old">Исходный жанр<input name="original" list="tag-values" autocomplete="off"></label>
+        <div class="bulk-group">
+          <label>Найденные группы<select name="group"></select></label>
+          <div class="bulk-members"></div>
+          <div class="bulk-add">
+            <input name="extra" aria-label="Добавить вариант из списка" placeholder="Ещё вариант" list="tag-values" autocomplete="off">
+            <button type="button">Добавить</button>
+          </div>
+        </div>
+        <datalist id="tag-values"></datalist>
+        <label>Новое название<input name="replacement" autocomplete="off" required></label>
+        <p class="bulk-error" role="alert"></p>
+        <div class="dialog-actions">
+          <button type="submit" class="primary">Показать изменения</button>
+          <button type="button" class="quiet bulk-cancel">Отмена</button>
+        </div>
+      </fieldset>
+    </form>
+  </template>
   <dialog id="modal" aria-labelledby="modal-title">
     <header class="dialog-header"><h2 id="modal-title"></h2><form method="dialog"><button class="quiet" aria-label="Закрыть">×</button></form></header>
     <div id="modal-body" class="dialog-body"></div>

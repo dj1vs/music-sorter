@@ -1,4 +1,5 @@
 import { AudioProcessor, coverBlob } from './audio.js';
+import { applyChanges, previewChanges, suggestedGroups, tagCounts } from './bulk.js';
 import { Catalog, searchTerms } from './catalog.js';
 import { FIELDS, FORMATS, missing, setCover, setSingle, setTag } from './core.js';
 import { createEngine } from './engine.js';
@@ -110,6 +111,7 @@ function updateControls() {
   enable('choose-collection', idle && hasPickers);
   enable('show-sources', idle && state.picked.length > 0);
   enable('scan', idle && state.picked.length > 0);
+  enable('bulk', idle && state.tracks.some(item => !item.error && !item.imported));
   enable('structure', idle && state.tracks.length > 0);
   enable('exclude', idle && chosen.length > 0);
   enable('select-all', idle && state.tracks.length > 0);
@@ -197,7 +199,7 @@ function renderRows() {
     const [label, tone] = rowState(track, entry);
     const stateCell = text('td', label, `row-state ${tone}`);
     row.append(selectCell, title, text('td', track.tags.artist || '—'), text('td', track.tags.album || '—'),
-      text('td', track.tags.track || '—'), stateCell);
+      text('td', track.tags.genre || '—'), text('td', track.tags.track || '—'), stateCell);
     const setSelection = (additive, checked = true) => {
       if (state.busy) return;
       if (!additive) state.selected.clear();
@@ -257,6 +259,128 @@ function applyFields() {
       if (picked.length === 1 || value) setTag(track, key, value);
     }
   }
+}
+
+function openBulk() {
+  const current = selectedOne();
+  if (fields.some(key => byId(key).value !== (current?.tags[key] ?? ''))) {
+    showDialog('Редактор тегов', text('p', 'Сначала нажмите «Применить» в редакторе, чтобы учесть введённые правки.'));
+    return;
+  }
+  const form = byId('bulk-template').content.firstElementChild.cloneNode(true);
+  const { onlySelected, original, group, extra, replacement } = form.elements;
+  const members = form.querySelector('.bulk-members');
+  const hint = form.querySelector('.bulk-hint');
+  const error = form.querySelector('.bulk-error');
+  const buttons = form.querySelectorAll('[data-mode]');
+  const selected = selection();
+  onlySelected.disabled = !selected.length;
+  form.querySelector('.bulk-scope span').textContent = `(${selected.length} из ${state.tracks.length})`;
+  let mode, field, tracks, counts, groups;
+
+  function addMember(value) {
+    const option = text('label', '');
+    const check = document.createElement('input');
+    check.type = 'checkbox';
+    check.value = value;
+    check.checked = true;
+    option.append(check, document.createTextNode(value), text('span', counts.get(value), 'muted'));
+    members.append(option);
+  }
+
+  function selectGroup() {
+    error.textContent = '';
+    members.replaceChildren();
+    const variants = groups[group.selectedIndex] ?? [];
+    variants.forEach(addMember);
+    replacement.value = variants[0] ?? '';
+    extra.value = '';
+  }
+
+  function setup(next) {
+    mode = next;
+    field = mode === 'artist' ? 'artist' : 'genre';
+    const exact = mode === 'rename';
+    tracks = onlySelected.checked ? selected : state.tracks;
+    counts = tagCounts(tracks, field);
+    for (const button of buttons) button.setAttribute('aria-pressed', String(mode === button.dataset.mode));
+    form.querySelector('fieldset').hidden = !counts.size;
+    hint.textContent = !counts.size ? 'В этом списке нет доступных для правки значений.'
+      : exact ? 'Укажите точное написание с учётом регистра. Другие жанры в том же теге сохранятся.'
+      : mode === 'artist' ? 'Проверьте варианты Artist. Исполнитель альбома и папки останутся прежними.'
+      : 'Проверьте варианты жанра. Снимите отметки с лишних или добавьте другие из списка.';
+    form.querySelector('.bulk-old').hidden = !exact;
+    original.required = exact;
+    original.value = '';
+    form.querySelector('.bulk-group').hidden = exact;
+    const options = document.createDocumentFragment();
+    for (const value of [...counts.keys()].sort((a, b) => a.localeCompare(b, 'ru'))) options.append(new Option(value, value));
+    form.querySelector('datalist').replaceChildren(options);
+    groups = exact ? [] : suggestedGroups(counts, field);
+    group.replaceChildren();
+    for (const [index, variants] of groups.entries()) {
+      group.add(new Option(`${index + 1} / ${groups.length} · ${variants.join('  /  ')}`));
+    }
+    if (!groups.length) group.add(new Option('Групп не найдено. Выберите варианты вручную.'));
+    group.disabled = !groups.length;
+    selectGroup();
+  }
+
+  for (const button of buttons) button.onclick = () => setup(button.dataset.mode);
+  onlySelected.onchange = () => { if (mode) setup(mode); };
+  group.onchange = selectGroup;
+  function addExtra() {
+    const value = extra.value.trim();
+    if (!counts.has(value)) {
+      error.textContent = 'Выберите значение из текущего списка.';
+      return;
+    }
+    const existing = [...members.querySelectorAll('input')].find(input => input.value === value);
+    if (existing) existing.checked = true;
+    else addMember(value);
+    members.scrollTop = members.scrollHeight;
+    extra.value = error.textContent = '';
+  }
+  form.querySelector('.bulk-add button').onclick = addExtra;
+  extra.onkeydown = event => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      addExtra();
+    }
+  };
+  form.querySelector('.bulk-cancel').onclick = () => dialog.close();
+  const edit = () => showDialog('Массовая правка', form);
+  form.onsubmit = event => {
+    event.preventDefault();
+    const values = mode === 'rename' ? [original.value.trim()] : [...members.querySelectorAll(':checked')].map(input => input.value);
+    try {
+      const changes = previewChanges(tracks, field, new Set(values), replacement.value);
+      if (!changes.length) {
+        error.textContent = 'Нет треков для изменения. Проверьте написание и новое название.';
+        return;
+      }
+      const list = text('div', '', 'bulk-preview');
+      list.tabIndex = 0;
+      for (const { track, before, after } of changes) {
+        const row = text('article', '');
+        row.append(text('p', [track.tags.artist, track.tags.title].filter(Boolean).join(' — ')),
+          text('p', sourceLabel(track.source), 'muted'), text('strong', `${before} → ${after}`));
+        list.append(row);
+      }
+      const confirm = action('Да, применить', () => {
+        dialog.close();
+        run(async () => {
+          applyChanges(changes);
+          await replan();
+          status(`Обновлено треков · ${changes.length}. Для записи изменений импортируйте копии.`);
+        });
+      }, 'primary');
+      showDialog('Подтвердить изменения?', text('p', `${FIELDS[field]} · Треков для изменения — ${changes.length}`), list,
+        text('p', 'Изменятся только теги в списке. Подготовленные копии этих треков нужно будет создать заново.', 'muted'),
+        actions(action('Нет, вернуться', edit), confirm));
+    } catch (problem) { error.textContent = problem.message; }
+  };
+  edit();
 }
 
 function updatePicked() {
@@ -608,6 +732,7 @@ byId('add-folder').addEventListener('click', () => run(async () => addSources([a
 byId('choose-collection').addEventListener('click', () => run(chooseCollection));
 byId('show-sources').addEventListener('click', showSources);
 byId('scan').addEventListener('click', () => run(() => scanHandles(state.picked)));
+byId('bulk').addEventListener('click', openBulk);
 byId('safe').addEventListener('change', updateControls);
 byId('select-all').addEventListener('change', event => {
   state.selected = new Set(event.target.checked ? state.tracks : []);
