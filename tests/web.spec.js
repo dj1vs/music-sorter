@@ -37,6 +37,11 @@ test('import is visible from the start and sources stay grouped on a narrow scre
   });
   await page.goto('./');
   await expect(page.getByRole('heading', { name: 'Music Sorter' })).toBeVisible();
+  const mode = page.getByRole('group', { name: 'Способ импорта' });
+  await expect(mode).toHaveAccessibleDescription(/Подготовить копии.*в браузере/);
+  await expect(mode.getByRole('radio', { name: 'Сначала копии' })).toBeChecked();
+  await mode.getByRole('radio', { name: 'Сразу в коллекцию' }).check();
+  await expect(mode).toHaveAccessibleDescription(/без сохранения копий в браузере/);
   await expect(page.getByText(/О программе|Резервные партии/)).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Выбрать коллекцию' })).toBeEnabled();
   const submit = page.getByRole('button', { name: 'Импортировать' });
@@ -55,6 +60,14 @@ test('import is visible from the start and sources stay grouped on a narrow scre
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
 });
 
+test('explains direct import when browser storage is unavailable', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator.storage, 'getDirectory', { value: undefined }));
+  await page.goto('./');
+  await expect(page.getByRole('radio', { name: 'Сначала копии' })).toBeDisabled();
+  await expect(page.getByRole('radio', { name: 'Сразу в коллекцию' })).toBeChecked();
+  await expect(page.locator('#mode-hint')).toContainText('Хранилище браузера недоступно');
+});
+
 test('picks sources, edits, stages, reloads a batch and imports after confirmation', async ({ page }) => {
   const tmp = await scratch();
   try {
@@ -67,7 +80,9 @@ test('picks sources, edits, stages, reloads a batch and imports after confirmati
     await page.goto('./');
     await setupPickers(page, { audio: audio.toString('base64'), cover: cover.toString('base64') });
     await page.getByRole('button', { name: 'Добавить папку' }).click();
-    await expect(page.getByRole('checkbox', { name: 'Безопасный режим' })).toBeChecked();
+    const copies = page.getByRole('radio', { name: 'Сначала копии' });
+    const direct = page.getByRole('radio', { name: 'Сразу в коллекцию' });
+    await expect(copies).toBeChecked();
     await page.getByRole('button', { name: 'Выбрать коллекцию' }).click();
     await page.getByRole('button', { name: 'Анализировать' }).click();
     await expect(page.locator('#title')).toHaveValue('Song');
@@ -83,13 +98,18 @@ test('picks sources, edits, stages, reloads a batch and imports after confirmati
     await expect(submit).toBeInViewport({ ratio: 1 });
     await expect(submit).toBeDisabled();
     await expect(page.locator('.row-state')).toHaveText('К подготовке');
-    await page.locator('#safe').uncheck();
+    await direct.check();
+    await expect(page.locator('#stage')).toBeHidden();
     await expect(submit).toBeEnabled();
     await expect(page.locator('.row-state')).toHaveText('Готов к импорту');
-    await page.locator('#safe').check();
+    await submit.click();
+    await expect(page.getByRole('dialog')).toContainText('без сохранения копий в браузере');
+    await page.getByRole('button', { name: 'Отмена' }).click();
+    await copies.check();
     await expect(submit).toBeDisabled();
     await page.getByRole('button', { name: 'Подготовить копии' }).click();
     await expect(page.getByRole('status')).toHaveText('Подготовлено 1 · Ошибок 0');
+    await expect(page.locator('#mode-hint')).toContainText('сохранены в браузере');
     await expect(submit).toBeEnabled();
     const untouched = await page.evaluate(async () => {
       const root = await navigator.storage.getDirectory();
@@ -103,11 +123,14 @@ test('picks sources, edits, stages, reloads a batch and imports after confirmati
     await setupPickers(page);
     await page.getByRole('button', { name: 'Выбрать коллекцию' }).click();
     await expect(page.locator('#collection-label')).toContainText('Collection');
+    await direct.check();
     await page.getByRole('button', { name: 'Открыть сохранённые копии…' }).click();
     await page.getByRole('button', { name: 'Загрузить', exact: true }).click();
     await expect(page.getByRole('status')).toContainText('Партия открыта');
+    await expect(copies).toBeChecked();
     await page.getByRole('button', { name: 'Импортировать', exact: true }).click();
     await expect(page.getByRole('dialog')).toContainText('Треков к копированию · 1');
+    await expect(page.getByRole('dialog')).toContainText('Будут использованы копии из браузера');
     await page.getByRole('button', { name: 'Подтвердить импорт', exact: true }).click();
     await expect(page.getByRole('status')).toHaveText('Импортировано 1 · Ошибок 0');
     const imported = await page.evaluate(async () => {
@@ -143,6 +166,7 @@ test('bulk review edits group membership, supports exact rename, cancellation an
     await expect(rows).toHaveCount(5);
     await click('Подготовить копии');
     await expect(page.getByRole('status')).toContainText('Подготовлено 5');
+    await expect(page.locator('#mode-hint')).toContainText('Выберите коллекцию');
     await click('Массовая правка…');
     await click('Похожие жанры');
     await expect(modal.locator('.bulk-members :checked')).toHaveCount(3);
@@ -161,6 +185,7 @@ test('bulk review edits group membership, supports exact rename, cancellation an
     await click('Да, применить');
     await expect(page.locator('#genre')).toHaveValue('Alt Rock');
     await expect(page.locator('#counts')).toContainText('Копий 2');
+    await expect(page.locator('#mode-hint')).toContainText('только готовые копии');
     await expect(rows.nth(2)).toContainText('alt-rock');
     await click('Массовая правка…');
     await click('Переименовать жанр');
