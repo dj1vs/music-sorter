@@ -34,6 +34,31 @@ const selectedOne = () => state.selected.size === 1 ? selection()[0] : null;
 const outputName = path => path?.join(' / ') ?? '';
 const wholePath = path => `${state.collection?.name ?? ''} / ${outputName(path)}`;
 
+function showPage(focus = false) {
+  const catalogOpen = location.hash === '#catalog';
+  if (byId('contents').hidden === catalogOpen) return;
+  byId('contents').hidden = catalogOpen;
+  byId('catalog').hidden = !catalogOpen;
+  if (focus) {
+    byId(catalogOpen ? 'page-title' : 'book-title').focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  }
+}
+
+function openCatalog() {
+  if (location.hash === '#catalog') return;
+  location.hash = 'catalog';
+  showPage(true);
+}
+
+function showAbout() {
+  showDialog('О программе',
+    text('p', 'Music Sorter раскладывает музыку по исполнителям и альбомам. Аудиофайлы обрабатываются на вашем устройстве.'),
+    text('p', 'Добавьте папку или отдельные файлы. Выберите папку коллекции для готовых треков и нажмите «Анализировать». Проверьте теги, обложки и структуру папок.'),
+    text('p', 'В безопасном режиме сначала нажмите «Подготовить копии». Они сохранятся в этом браузере и будут доступны в разделе «Резервные партии». Для записи в коллекцию подтвердите импорт.'),
+    text('p', 'Для поиска релизов программа может отправлять названия, имена исполнителей и идентификаторы в MusicBrainz и Genius.'));
+}
+
 function showDialog(title, ...nodes) {
   if (dialog.open) dialog.close();
   byId('modal-title').textContent = title;
@@ -89,6 +114,10 @@ function updateControls() {
   enable('exclude', idle && chosen.length > 0);
   enable('select-all', idle && state.tracks.length > 0);
   enable('reserve', idle && hasReserve);
+  for (const button of document.querySelectorAll('[data-command]')) {
+    button.disabled = byId(button.dataset.command).disabled;
+  }
+  byId('resume').hidden = !state.picked.length && !state.collection && !state.tracks.length;
   enable('safe', idle && hasReserve);
   enable('stage', idle && hasReserve && safe.checked && eligible.length > ready.length);
   enable('import', idle && state.collection && (safe.checked ? ready.length : eligible.length));
@@ -199,7 +228,11 @@ async function run(work) {
   updateControls();
   try { await work(); }
   catch (error) {
-    if (error.name !== 'AbortError') status(error.message || String(error));
+    if (error.name !== 'AbortError') {
+      const message = error.message || String(error);
+      if (byId('catalog').hidden) showDialog('Ошибка', text('p', message));
+      else status(message);
+    }
   } finally {
     state.busy = false;
     updateControls();
@@ -230,6 +263,9 @@ function updatePicked() {
   const folders = state.picked.filter(handle => handle.kind === 'directory').length;
   const files = state.picked.length - folders;
   byId('source-label').textContent = state.picked.length ? `Папок ${folders} · Файлов ${files}` : 'Папки и файлы с новой музыкой';
+  byId('empty-hint').textContent = state.picked.length
+    ? 'Нажмите «Анализировать», чтобы прочитать теги.'
+    : 'Добавьте музыку и нажмите «Анализировать».';
 }
 
 async function addSources(handles) {
@@ -241,6 +277,7 @@ async function addSources(handles) {
     if (!duplicate) state.picked.push(selected);
   }
   updatePicked();
+  openCatalog();
   status('Нажмите «Анализировать», чтобы прочитать источники.');
 }
 
@@ -300,6 +337,7 @@ async function scanHandles(handles, reserve = false) {
 
 async function chooseCollection() {
   const collection = await window.showDirectoryPicker({ id: 'music-sorter-collection', mode: 'readwrite' });
+  openCatalog();
   if (state.collection && await state.collection.isSameEntry(collection)) return;
   applyFields();
   state.collection = collection;
@@ -546,11 +584,18 @@ async function showReserve() {
   batches.sort((a, b) => b.name.localeCompare(a.name));
   const nodes = batches.length ? batches.map(batch => actions(text('span', batch.name), action('Загрузить', () => {
     dialog.close();
+    openCatalog();
     run(async () => { safe.checked = true; await scanHandles([batch], true); });
   }))) : [text('p', 'Резервных партий пока нет.')];
   showDialog('Резервные партии · temp_music', ...nodes);
 }
 
+window.addEventListener('hashchange', () => showPage(true));
+showPage();
+byId('about').addEventListener('click', showAbout);
+for (const button of document.querySelectorAll('[data-command]')) {
+  button.addEventListener('click', () => byId(button.dataset.command).click());
+}
 byId('unsupported').hidden = hasPickers;
 if (!hasReserve) safe.checked = false;
 byId('add-files').addEventListener('click', () => run(async () => {

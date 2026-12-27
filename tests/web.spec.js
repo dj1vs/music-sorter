@@ -28,6 +28,31 @@ async function setupPickers(page, assets = null) {
   }, assets);
 }
 
+test('the title page opens the catalogue, help and backups on a narrow screen', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.addInitScript(() => {
+    window.showDirectoryPicker = async () => { throw new DOMException('Cancelled', 'AbortError'); };
+    window.showOpenFilePicker = async () => [{ name: 'Song.mp3', kind: 'file' }];
+  });
+  await page.goto('./');
+  await expect(page.getByRole('heading', { name: 'Music Sorter' })).toBeVisible();
+  await expect(page.locator('#catalog')).toBeHidden();
+  await page.getByRole('button', { name: 'О программе' }).click();
+  await expect(page.getByRole('dialog')).toContainText('Music Sorter');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Резервные партии' }).click();
+  await expect(page.getByRole('dialog')).toContainText('Резервных партий пока нет');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Добавить папку' }).click();
+  await page.getByRole('button', { name: 'Добавить файлы' }).click();
+  await expect(page.locator('#source-label')).toContainText('Файлов 1');
+  await expect(page.getByRole('button', { name: 'Анализировать' })).toBeEnabled();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+  await page.goBack();
+  await expect(page.getByRole('link', { name: 'Вернуться в каталог' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+});
+
 test('picks sources, edits, stages, reloads a batch and imports after confirmation', async ({ page }) => {
   const tmp = await scratch();
   try {
@@ -39,8 +64,8 @@ test('picks sources, edits, stages, reloads a batch and imports after confirmati
     const cover = await fixtureCover(tmp.home);
     await page.goto('./');
     await setupPickers(page, { audio: audio.toString('base64'), cover: cover.toString('base64') });
+    await page.getByRole('button', { name: 'Добавить папку' }).click();
     await expect(page.getByRole('checkbox', { name: 'Безопасный режим' })).toBeChecked();
-    await page.getByRole('button', { name: 'Папка…', exact: true }).click();
     await page.getByRole('button', { name: 'Выбрать папку…', exact: true }).click();
     await page.getByRole('button', { name: 'Анализировать' }).click();
     await expect(page.locator('#title')).toHaveValue('Song');
@@ -50,6 +75,9 @@ test('picks sources, edits, stages, reloads a batch and imports after confirmati
     await page.getByRole('button', { name: 'Выбрать обложку…' }).click();
     await expect(page.getByRole('status')).toContainText('Обложка добавлена');
     await page.locator('#title').fill('Edited.mp3');
+    await page.getByRole('link', { name: 'Music Sorter, главное меню' }).click();
+    await page.getByRole('link', { name: 'Вернуться в каталог' }).click();
+    await expect(page.locator('#title')).toHaveValue('Edited.mp3');
     await page.getByRole('button', { name: 'Применить', exact: true }).click();
     await expect(page.locator('#path')).toHaveText('Artist / Artist - Edited / 01 - Edited.m4a');
     await page.getByRole('button', { name: 'Подготовить копии' }).click();
@@ -62,9 +90,11 @@ test('picks sources, edits, stages, reloads a batch and imports after confirmati
     });
     expect(untouched).toBe(true);
 
+    await page.getByRole('link', { name: 'Music Sorter, главное меню' }).click();
     await page.reload();
     await setupPickers(page);
-    await page.getByRole('button', { name: 'Выбрать папку…', exact: true }).click();
+    await page.getByRole('button', { name: 'Выбрать коллекцию' }).click();
+    await expect(page.locator('#collection-label')).toHaveText('Collection');
     await page.getByRole('button', { name: 'Резервные партии' }).click();
     await page.getByRole('button', { name: 'Загрузить', exact: true }).click();
     await expect(page.getByRole('status')).toContainText('Партия открыта');

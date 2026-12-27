@@ -8,7 +8,7 @@ if (!base.startsWith('/') || !base.endsWith('/')) throw new Error('URL сайт�
 const root = await realpath(resolve(directory));
 const assets = resolve(root, 'assets');
 const types = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8',
-  mjs: 'text/javascript; charset=utf-8', wasm: 'application/wasm', json: 'application/json' };
+  mjs: 'text/javascript; charset=utf-8', wasm: 'application/wasm', json: 'application/json', woff2: 'font/woff2' };
 
 createServer(async (request, response) => {
   try {
