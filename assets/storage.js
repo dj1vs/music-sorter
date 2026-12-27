@@ -33,12 +33,13 @@ export function sourceFile(handle, parent = null, parts = [handle.name], reserve
 
 export async function collectSources(picked, collection, reserve = false) {
   const found = [];
+  const byName = new Map();
   const warnings = [];
   const excluded = reserve ? null : collection;
   async function add(source) {
     if (!FORMATS.includes(suffix(source.name))) return;
     if (excluded && await excluded.resolve(source.handle) !== null) return;
-    const sameName = found.filter(other => other.name === source.name);
+    const sameName = byName.get(source.name) ?? [];
     for (const before of sameName) {
       if (await before.handle.isSameEntry(source.handle)) {
         if (!before.parent && source.parent) Object.assign(before, source);
@@ -46,8 +47,10 @@ export async function collectSources(picked, collection, reserve = false) {
       }
     }
     found.push(source);
+    sameName.push(source);
+    byName.set(source.name, sameName);
   }
-  async function walk(directory, parts) {
+  async function walk(directory, parts, rootIndex) {
     if (excluded && await excluded.resolve(directory) !== null) return;
     const children = [];
     const artwork = new Map();
@@ -58,16 +61,24 @@ export async function collectSources(picked, collection, reserve = false) {
     children.sort((first, second) => first.name.localeCompare(second.name));
     for (const child of children) {
       const path = [...parts, child.name];
-      if (child.kind === 'directory') await walk(child, path);
-      else await add(sourceFile(child, directory, path, reserve, () => artwork));
+      if (child.kind === 'directory') await walk(child, path, rootIndex);
+      else {
+        const source = sourceFile(child, directory, path, reserve, () => artwork);
+        source.rootIndex = rootIndex;
+        await add(source);
+      }
     }
   }
+  let folderCount = 0;
   for (const handle of picked) {
+    // Include excluded and unavailable roots in the numbering. Individual
+    // picker files aren't persisted and must not shift the directory keys.
+    const rootIndex = handle.kind === 'directory' ? folderCount++ : null;
     try {
       if (excluded && await excluded.resolve(handle) !== null) {
         warnings.push(`Исключено содержимое папки коллекции: ${handle.name}`);
       } else if (handle.kind === 'directory') {
-        await walk(handle, [handle.name]);
+        await walk(handle, [handle.name], rootIndex);
       } else if (!FORMATS.includes(suffix(handle.name))) {
         warnings.push(`Неподдерживаемый формат: ${handle.name}`);
       } else {

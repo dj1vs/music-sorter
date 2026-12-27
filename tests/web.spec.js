@@ -68,6 +68,75 @@ test('explains direct import when browser storage is unavailable', async ({ page
   await expect(page.locator('#mode-hint')).toContainText('Хранилище браузера недоступно');
 });
 
+test('remembers folders without scanning, reconnects after denial and forgets without deleting', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.showDirectoryPicker = window.showOpenFilePicker = () => { throw new Error('Unexpected picker'); };
+    window.requests = [];
+    window.walks = [];
+    const values = FileSystemDirectoryHandle.prototype.values;
+    FileSystemDirectoryHandle.prototype.values = function () {
+      window.walks.push(this.name);
+      return values.call(this);
+    };
+    FileSystemDirectoryHandle.prototype.queryPermission = async () => 'prompt';
+    FileSystemDirectoryHandle.prototype.requestPermission = async function ({ mode }) {
+      window.requests.push([this.name, mode]);
+      return window.allow ? 'granted' : 'denied';
+    };
+  });
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto('./');
+  await setupPickers(page, { audio: 'AQ==', cover: 'AQ==' });
+  await page.locator('#choose-collection').click();
+  await page.locator('#add-folder').click();
+  await page.locator('#add-files').click();
+  await page.reload();
+  await expect(page.locator('#collection-label')).toHaveText('Подключить «Collection»');
+  await expect(page.locator('#scan')).toBeDisabled();
+  await expect(page.locator('#show-sources')).toContainText('Папок 1 · Файлов 0');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+  expect(await page.evaluate(() => window.requests)).toEqual([]);
+  expect(await page.evaluate(() => window.walks)).not.toContain('Incoming');
+  expect(await page.evaluate(() => window.walks)).not.toContain('Collection');
+  await page.locator('#choose-collection').click();
+  await expect(page.getByRole('status')).toContainText('Нет доступа');
+  await page.evaluate(() => { window.allow = true; });
+  await page.locator('#choose-collection').click();
+  await expect(page.locator('#collection-label')).toHaveText('Коллекция · Collection');
+  await page.locator('#scan').click();
+  await expect(page.getByRole('status')).toContainText('Анализ завершён');
+  expect(await page.evaluate(() => window.requests)).toEqual([
+    ['Collection', 'readwrite'], ['Collection', 'readwrite'], ['Incoming', 'read'],
+  ]);
+  await page.locator('#show-sources').click();
+  await page.getByRole('checkbox', { name: /Incoming/ }).check();
+  await page.getByText('Убрать выбранные').click();
+  await page.locator('#forget-collection').click();
+  await expect(page.locator('#collection-label')).toHaveText('Выбрать коллекцию');
+  await page.reload();
+  await expect(page.locator('#choose-collection')).toBeEnabled();
+  await expect(page.locator('#collection-label')).toHaveText('Выбрать коллекцию');
+  await expect(page.locator('#show-sources')).toBeHidden();
+  expect(await page.evaluate(async () => {
+    const home = await (await navigator.storage.getDirectory()).getDirectoryHandle('browser-automation');
+    return [await home.getDirectoryHandle('Collection'), await home.getDirectoryHandle('Incoming')].map(h => h.name);
+  })).toEqual(['Collection', 'Incoming']);
+});
+
+test('a blocked database does not prevent choosing folders for the current tab', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.showDirectoryPicker = window.showOpenFilePicker = () => {};
+    Object.defineProperty(window, 'indexedDB', { get() { throw new DOMException('Blocked', 'SecurityError'); } });
+  });
+  await page.goto('./');
+  await setupPickers(page);
+  await expect(page.locator('#storage-warning')).toContainText('только в этой вкладке');
+  await page.locator('#choose-collection').click();
+  await page.locator('#add-folder').click();
+  await expect(page.locator('#collection-label')).toHaveText('Коллекция · Collection');
+  await expect(page.locator('#scan')).toBeEnabled();
+});
+
 test('picks sources, edits, stages, reloads a batch and imports after confirmation', async ({ page }) => {
   const tmp = await scratch();
   try {
@@ -120,9 +189,24 @@ test('picks sources, edits, stages, reloads a batch and imports after confirmati
     expect(untouched).toBe(true);
 
     await page.reload();
-    await setupPickers(page);
-    await page.getByRole('button', { name: 'Выбрать коллекцию' }).click();
-    await expect(page.locator('#collection-label')).toContainText('Collection');
+    await expect(page.locator('#collection-label')).toHaveText('Коллекция · Collection');
+    await expect(page.locator('#show-sources')).toContainText('Папок 1');
+    await expect(page.locator('#rows tr')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Анализировать' }).click();
+    await expect(page.getByRole('status')).toContainText('Из индекса · 1');
+    await expect(page.locator('#title')).toHaveValue('Song');
+    await expect(page.getByRole('img', { name: 'Обложка трека' })).toBeVisible();
+    const updated = await fixtureAudio(tmp.home, '.m4a', { title: 'Updated file', artist: 'Artist', track: '1/1' });
+    await setupPickers(page, { audio: updated.toString('base64'), cover: cover.toString('base64') });
+    await page.locator('#scan').click();
+    await expect(page.locator('#title')).toHaveValue('Updated file');
+    await page.locator('#scan').click();
+    await expect(page.getByRole('status')).toContainText('Из индекса · 1');
+    await page.locator('#show-sources').click();
+    await page.getByText('Очистить индекс тегов').click();
+    await expect(page.getByRole('status')).toContainText('Индекс очищен');
+    await page.locator('#scan').click();
+    await expect(page.getByRole('status')).toHaveText('Анализ завершён · треков 1.');
     await direct.check();
     await page.getByRole('button', { name: 'Открыть сохранённые копии…' }).click();
     await page.getByRole('button', { name: 'Загрузить', exact: true }).click();

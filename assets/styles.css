@@ -184,7 +184,8 @@ input[type=checkbox], input[type=radio] { margin: 0; accent-color: var(--ink); w
 .sources { grid-area: sources; margin-block: 1.45rem 1.6rem; }
 .source-heading { margin-bottom: .45rem; min-height: 1.6rem; }
 #sources-title { font-size: 1.28rem; }
-#show-sources, #reserve { font-size: .92rem; color: var(--accent); text-decoration: underline; text-underline-offset: .2em; }
+#show-sources, .collection .quiet { font-size: .92rem; color: var(--accent); text-decoration: underline; text-underline-offset: .2em; }
+#storage-warning { color: var(--accent); }
 #show-sources { padding: 0; min-height: 0; }
 .source-buttons, .actions { display: flex; gap: .65rem; }
 .source-buttons button, .actions button { flex: 1; }
