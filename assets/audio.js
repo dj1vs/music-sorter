@@ -5,6 +5,8 @@ const OGG = new Set(['.ogg', '.oga', '.opus']);
 const ALIASES = { title: ['title'], artist: ['artist'], album: ['album'], album_artist: ['album_artist', 'albumartist', 'album artist'],
   track: ['track', 'tracknumber', 'track_number'], genre: ['genre'] };
 const COUNT_TAGS = new Set(['tracktotal', 'totaltracks', 'disc', 'discnumber', 'disctotal', 'totaldiscs']);
+const INDEX_TAGS = new Set([...Object.values(ALIASES).flat(), ...COUNT_TAGS,
+  'musicbrainzalbumid', 'musicbrainzreleaseid', 'musicbrainzreleasetrackid']);
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const keyName = key => key.toLowerCase().replace(/[^a-z0-9]/gu, '');
@@ -164,15 +166,29 @@ export class AudioProcessor {
     return this.withFiles({ [input]: file }, ({ output }) => this.probeLoaded(input, output('tags.ffmeta')));
   }
 
-  async inspect(source) {
+  async inspect(source, index = null) {
     const track = newTrack(source);
     const extension = suffix(source.name);
     const input = `input${extension}`;
     try {
       const file = await source.handle.getFile();
       track.stamp = stamp(file);
-      await this.withFiles({ [input]: file }, async ({ output }) => {
-        const { tags, pictures } = await this.probeLoaded(input, output('tags.ffmeta'));
+      await this.withFiles({}, async ({ put, output }) => {
+        let loaded = false;
+        const load = async () => {
+          if (!loaded) await put(input, new Uint8Array(await file.arrayBuffer()));
+          loaded = true;
+        };
+        const read = async () => {
+          await load();
+          const { tags, pictures } = await this.probeLoaded(input, output('tags.ffmeta'));
+          const other = pictures.filter(picture => ['', 'other'].includes(picture.type));
+          const front = pictures.find(picture => picture.type === 'cover (front)') ?? (other.length === 1 ? other[0] : null);
+          // Exclude arbitrary metadata, especially base64-encoded artwork.
+          const fields = Object.entries(tags).filter(([key]) => INDEX_TAGS.has(key) || INDEX_TAGS.has(keyName(key)));
+          return { tags: Object.fromEntries(fields), front: front?.index };
+        };
+        const { tags, front } = await (index ? index.lookup(source, track.stamp, read) : read());
         for (const [key, aliases] of Object.entries(ALIASES)) {
           const value = aliases.map(alias => tags[alias]).find(Boolean);
           if (value) setTag(track, key, value, 'Тег файла');
@@ -192,12 +208,11 @@ export class AudioProcessor {
             if (error.name !== 'NotFoundError' && error.name !== 'TypeMismatchError') track.note = `Не удалось прочитать ${name}.`;
           }
         }
-        const other = pictures.filter(picture => ['', 'other'].includes(picture.type));
-        const front = pictures.find(picture => picture.type === 'cover (front)') ?? (other.length === 1 ? other[0] : null);
-        if (front) {
+        if (front != null) {
           try {
+            await load();
             const picture = output('picture.bin');
-            const command = ['-v', 'error', '-i', input, '-map', `0:${front.index}`, '-frames:v', '1'];
+            const command = ['-v', 'error', '-i', input, '-map', `0:${front}`, '-frames:v', '1'];
             await this.engine.exec([...command, '-c:v', 'copy', '-f', 'image2pipe', picture]);
             try {
               track.cover = await coverBlob(new Blob([await this.engine.read(picture)]), 'Обложка в файле', true);

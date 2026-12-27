@@ -184,11 +184,14 @@ input[type=checkbox], input[type=radio] { margin: 0; accent-color: var(--ink); w
 .sources { grid-area: sources; margin-block: 1.45rem 1.6rem; }
 .source-heading { margin-bottom: .45rem; min-height: 1.6rem; }
 #sources-title { font-size: 1.28rem; }
-#show-sources, #reserve { font-size: .92rem; color: var(--accent); text-decoration: underline; text-underline-offset: .2em; }
+#show-sources, .collection .quiet { font-size: .92rem; color: var(--accent); text-decoration: underline; text-underline-offset: .2em; }
+#storage-warning { color: var(--accent); }
 #show-sources { padding: 0; min-height: 0; }
 .source-buttons, .actions { display: flex; gap: .65rem; }
 .source-buttons button, .actions button { flex: 1; }
-.actions { grid-area: actions; border-top: 1px solid var(--line); padding-top: 1.45rem; }
+.actions { grid-area: actions; border-top: 1px solid var(--line); padding-top: 1.45rem; flex-wrap: wrap; }
+#catalog:not(.has-tracks) #scan { flex-basis: 100%; }
+#bulk { color: var(--accent); border-color: currentColor; }
 #import:disabled { background: var(--wash); color: var(--muted); border-color: var(--line); opacity: 1; }
 .action-info { grid-area: info; margin-top: .65rem; }
 #status { color: var(--muted); font-style: italic; }
@@ -225,7 +228,7 @@ input[type=checkbox], input[type=radio] { margin: 0; accent-color: var(--ink); w
 }
 html:has(.has-tracks) { scroll-padding-top: 80px; }
 .has-tracks .actions button { flex: none; }
-.has-tracks #scan { margin-right: auto; }
+.has-tracks #bulk { margin-right: auto; }
 .has-tracks .setup button:not(.quiet) { min-height: 40px; font-size: 1rem; padding-inline: .8em; }
 .has-tracks #choose-collection { min-height: 40px; font-size: 1rem; }
 @media (min-width: 781px) {
@@ -364,7 +367,7 @@ dialog::backdrop { background: #1d191463; }
   #import-title { font-size: 2rem; margin-bottom: 1rem; }
   .formats { flex-direction: column; text-align: center; gap: .45rem; }
   .sources { margin-block: 1rem 1.2rem; }
-  .actions { padding-top: 1.2rem; flex-wrap: wrap; }
+  .actions { padding-top: 1.2rem; }
   #catalog.has-tracks {
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas: "top" "collection" "sources" "actions" "info" "tools" "tracks";
@@ -410,6 +413,12 @@ dialog::backdrop { background: #1d191463; }
   .mode-options label { min-height: 1.85rem; }
   #mode-hint { margin-top: .2rem; }
   .record { width: min(45%, 22svh); margin-bottom: .8rem; }
+  #catalog:not(.has-tracks) .setup { padding-block: 1rem; }
+  #catalog:not(.has-tracks) .sources { margin-block: .6rem .8rem; }
+  #catalog:not(.has-tracks) .actions { padding-top: .8rem; }
+  #catalog:not(.has-tracks) .actions:has(#scan:not([hidden])) button { min-height: 42px; }
+  #catalog:not(.has-tracks) .actions button { padding-inline: .25em; font-size: .92rem; }
+  #catalog:not(.has-tracks) .actions svg { display: none; }
   #choose-collection { padding-inline: .7em; font-size: 1.1rem; }
   .has-tracks .actions button:not(.quiet) { padding-inline: .45em; font-size: .92rem; }
   .toolbar, .editor-actions, .source-buttons, .actions { gap: .4rem; font-size: .92rem; }

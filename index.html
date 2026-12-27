@@ -52,6 +52,8 @@
           <span id="collection-label">Выбрать коллекцию</span>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg>
         </button>
+        <button id="another-collection" type="button" class="quiet" hidden>Выбрать другую…</button>
+        <button id="forget-collection" type="button" class="quiet" hidden>Забыть коллекцию</button>
         <button id="reserve" type="button" class="quiet" hidden>Открыть сохранённые копии…</button>
       </div>
       <div class="sources" role="group" aria-labelledby="sources-title">
@@ -72,6 +74,10 @@
       </div>
       <div class="actions">
         <button id="scan" type="button" hidden>Анализировать</button>
+        <button id="bulk" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18M3 12h18M3 19h18M8 2v6m8 1v6m-6 1v6"/></svg>
+          Массовая правка…
+        </button>
         <button id="stage" type="button" hidden>Подготовить копии</button>
         <button id="import" class="primary" type="button" aria-describedby="status" disabled>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v13m-5-5 5 5 5-5M3 14v6h18v-6"/></svg>
@@ -80,12 +86,12 @@
       </div>
       <div class="action-info">
         <p id="status" role="status">Выберите папку коллекции и добавьте музыку.</p>
+        <p id="storage-warning" hidden></p>
         <p id="path" class="output-path"></p>
       </div>
     </section>
 
     <div class="toolbar" aria-label="Действия со списком">
-      <button id="bulk" type="button" disabled>Массовая правка…</button>
       <button id="structure" type="button" disabled>Структура папок</button>
       <button id="exclude" class="quiet" type="button" disabled>Убрать из списка</button>
       <button id="conflict" class="warning" type="button" hidden>Действия с конфликтом…</button>
