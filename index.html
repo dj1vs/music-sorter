@@ -12,56 +12,57 @@
 </head>
 <body>
   <p id="unsupported" class="notice" hidden>Для работы с папками откройте сайт в актуальном Chrome или Edge через HTTPS или localhost.</p>
-  <main id="contents" aria-labelledby="book-title">
-    <header>
-      <div class="hex" aria-hidden="true"><span></span></div>
-      <h1 id="book-title" lang="en" tabindex="-1">Music Sorter</h1>
-      <p>Личная музыкальная библиотека</p>
-    </header>
-    <nav aria-label="Главное меню">
-      <a id="resume" href="#catalog" hidden>Вернуться в каталог</a>
-      <button type="button" data-command="add-folder">Добавить папку</button>
-      <button type="button" data-command="add-files">Добавить файлы</button>
-      <button type="button" data-command="choose-collection">Выбрать коллекцию</button>
-      <button type="button" data-command="reserve">Резервные партии</button>
-      <button type="button" id="about">О программе</button>
-    </nav>
-    <footer>
-      <div class="hex" aria-hidden="true"><span></span></div>
-      <p>MP3 · FLAC · M4A · OGG · OPUS · WAV</p>
-    </footer>
-  </main>
-  <main id="catalog" hidden aria-labelledby="page-title">
+  <main id="catalog">
     <header class="top">
-      <a class="brand" href="#contents" aria-label="Music Sorter, главное меню">
-        <span class="hex" aria-hidden="true"><span></span></span>Music Sorter
-      </a>
-      <h1 id="page-title" tabindex="-1">Каталог</h1>
-      <div class="options">
-        <button id="reserve" class="quiet" type="button">Резервные партии</button>
-        <label class="safe-toggle"><input id="safe" type="checkbox" checked> Безопасный режим</label>
-      </div>
+      <h1 class="brand" lang="en"><span class="hex" aria-hidden="true"><span></span></span>Music Sorter</h1>
+      <label class="safe-toggle"><input id="safe" type="checkbox" checked> Безопасный режим</label>
     </header>
 
-    <section class="locations" aria-label="Папки и файлы">
-      <div class="location">
-        <span class="number" aria-hidden="true">I.</span>
-        <div class="location-main"><h2>Источники</h2><p id="source-label">Папки и файлы с новой музыкой</p></div>
-        <div class="location-actions">
-          <button id="add-files" type="button">Файлы…</button>
-          <button id="add-folder" type="button">Папка…</button>
-          <button id="show-sources" class="quiet" type="button" disabled>Список</button>
+    <section class="setup" aria-labelledby="import-title">
+      <div class="record" aria-hidden="true">
+        <div class="vinyl"></div>
+        <div class="sleeve"><span class="hex"><span></span></span></div>
+      </div>
+      <h2 id="import-title">Импорт музыки</h2>
+      <div class="collection">
+        <button id="choose-collection" class="primary" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v16h4V4zM10 4v16h4V4zM17 5l4 15"/></svg>
+          <span id="collection-label">Выбрать коллекцию</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg>
+        </button>
+        <button id="reserve" type="button" class="quiet" hidden>Открыть сохранённые копии…</button>
+      </div>
+      <div class="sources" role="group" aria-labelledby="sources-title">
+        <div class="source-heading">
+          <h3 id="sources-title">Источники</h3>
+          <button id="show-sources" class="quiet" type="button" hidden aria-label="Список источников"></button>
+        </div>
+        <div class="source-buttons">
+          <button id="add-folder" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h8l2 3h10v12H2zM9 14h6m-3-3v6"/></svg>
+            Добавить папку
+          </button>
+          <button id="add-files" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2h9l5 5v15H5zM14 2v6h5M9 15h6m-3-3v6"/></svg>
+            Добавить файлы
+          </button>
         </div>
       </div>
-      <div class="location">
-        <span class="number" aria-hidden="true">II.</span>
-        <div class="location-main"><h2>Коллекция</h2><p id="collection-label">Папка для отсортированной музыки</p></div>
-        <div class="location-actions"><button id="choose-collection" type="button">Выбрать папку…</button></div>
+      <div class="actions">
+        <button id="scan" type="button" hidden>Анализировать</button>
+        <button id="stage" type="button" hidden>Подготовить копии</button>
+        <button id="import" class="primary" type="button" aria-describedby="status" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v13m-5-5 5 5 5-5M3 14v6h18v-6"/></svg>
+          Импортировать
+        </button>
+      </div>
+      <div class="action-info">
+        <p id="status" role="status">Выберите папку коллекции и добавьте музыку.</p>
+        <p id="path" class="output-path"></p>
       </div>
     </section>
 
     <div class="toolbar" aria-label="Действия со списком">
-      <button id="scan" class="primary" type="button" disabled>Анализировать</button>
       <button id="bulk" type="button" disabled>Массовая правка…</button>
       <button id="structure" type="button" disabled>Структура папок</button>
       <button id="exclude" class="quiet" type="button" disabled>Убрать из списка</button>
@@ -77,11 +78,6 @@
             <thead><tr><th class="select-col"><input id="select-all" type="checkbox" aria-label="Выбрать все треки" disabled></th><th>Файл / Title</th><th>Artist</th><th>Album</th><th>Жанр</th><th>№</th><th>Статус</th></tr></thead>
             <tbody id="rows"></tbody>
           </table>
-          <div id="empty" class="empty">
-            <div class="hex" aria-hidden="true"><span></span></div>
-            <h3>В списке пока нет треков</h3>
-            <p id="empty-hint">Добавьте музыку и нажмите «Анализировать».</p>
-          </div>
         </div>
       </section>
 
@@ -112,9 +108,9 @@
       </aside>
     </div>
 
-    <footer class="action-bar">
-      <div class="action-info"><p id="status" role="status" aria-live="polite">Выберите файлы или папку с музыкой.</p><p id="path" class="output-path"></p></div>
-      <div class="actions"><button id="stage" type="button" disabled>Подготовить копии</button><button id="import" class="primary" type="button" disabled>Импортировать</button></div>
+    <footer class="formats">
+      <span>MP3 · FLAC · M4A · OGG · OPUS · WAV</span>
+      <span>Аудиофайлы обрабатываются на вашем устройстве</span>
     </footer>
   </main>
   <template id="bulk-template">
