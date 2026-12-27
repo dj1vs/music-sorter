@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { AudioProcessor, coverBlob, stamp } from '../assets/audio.js';
+import { applyChanges, previewChanges, suggestedGroups, tagCounts } from '../assets/bulk.js';
 import { applyTags, Catalog, geniusLink, releaseTracks } from '../assets/catalog.js';
 import { coverNames, isSingleRelease, localNames, newTrack, setCover, setSingle, setTag, trackNumber } from '../assets/core.js';
 import { allowReplacement, collectSources, createBatch, deleteSource, fillKnownAlbum, importTrack, linkSourceFolder,
@@ -14,6 +15,48 @@ const image = { blob: new Blob(['cover']), label: 'Локальная облож
 const json = data => new Blob([JSON.stringify(data)]);
 const credit = [{ name: 'Ева' }, { name: 'Мая' }];
 const filled = (name = 'track.flac', values = {}) => ({ ...newTrack({ name }), tags: { ...tags, ...values }, cover: image });
+
+test('genre suggestions are editable, exact replacements preserve other genres and invalidate only changed copies', () => {
+  const tracks = ['Alt. Rock; Jazz', 'Alternative Rock', 'alt-rock', 'Alt Rock Live', 'Indie', 'Jazz; Indie', 'rock', 'Rock']
+    .map(genre => ({ ...filled('track.flac', { genre }), staged: {} }));
+  const counts = tagCounts(tracks, 'genre');
+  const groups = suggestedGroups(counts, 'genre');
+  assert.equal(groups.length, 2);
+  const variants = new Set(groups.find(group => group.includes('Alt. Rock')));
+  assert.deepEqual(variants, new Set(['Alt. Rock', 'Alternative Rock', 'alt-rock']));
+  variants.delete('alt-rock');
+  variants.add('Indie');
+  const changes = previewChanges(tracks, 'genre', variants, ' Alternative Rock ');
+  assert.equal(changes.length, 3);
+  assert.equal(tracks[0].tags.genre, 'Alt. Rock; Jazz');
+  assert.ok(tracks[0].staged);
+  applyChanges(changes);
+  assert.equal(tracks[0].staged, null);
+  assert.ok(tracks[1].staged);
+  assert.deepEqual(tracks.map(track => track.tags.genre), ['Alternative Rock; Jazz', 'Alternative Rock', 'alt-rock',
+    'Alt Rock Live', 'Alternative Rock', 'Jazz; Alternative Rock', 'rock', 'Rock']);
+  const exact = previewChanges(tracks, 'genre', new Set(['Rock']), 'Jazz');
+  assert.deepEqual(exact.map(c => c.track), [tracks[7]]);
+  assert.equal(previewChanges(tracks, 'genre', new Set(['Jazz']), 'Alternative Rock')[0].after, 'Alternative Rock');
+  assert.throws(() => previewChanges(tracks, 'genre', new Set(['Rock']), '   '));
+});
+
+test('artist groups preserve credit order and album artist, and skip unreadable and imported tracks', () => {
+  const names = ['Sematary, Ghost Mountain', 'Sematary & Ghost Mountain', 'Ghost Mountain & Sematary', 'Sematary'];
+  const tracks = names.map(artist => filled('song.mp3', { artist }));
+  tracks.push({ ...tracks[0], imported: ['done'] }, { ...tracks[1], error: 'failed' });
+  const counts = tagCounts(tracks, 'artist');
+  assert.equal(counts.get(names[0]), 1);
+  const groups = suggestedGroups(counts, 'artist');
+  assert.equal(groups.length, 1);
+  assert.deepEqual(new Set(groups[0]), new Set(names.slice(0, 2)));
+  const changes = previewChanges(tracks, 'artist', new Set(groups[0]), 'Sematary x Ghost Mountain');
+  assert.equal(changes.length, 2);
+  applyChanges(changes);
+  assert.equal(tracks[0].tags.artist, 'Sematary x Ghost Mountain');
+  assert.equal(tracks[0].tags.album_artist, tags.album_artist);
+  assert.throws(() => applyChanges(changes));
+});
 
 async function target(root, path) {
   const artist = await root.getDirectoryHandle(path[0]);
@@ -244,6 +287,7 @@ test('all supported formats write audio tags and cover and safely import exact s
       assert.equal(track.error, '');
       assert.equal(track.cover.label, 'cover.png');
       for (const [key, value] of Object.entries(tags)) setTag(track, key, value);
+      setTag(track, 'genre', 'Рок; Jazz');
       const row = (await makePlan([track], collection)).get(track);
       await stage(track, row, batch, audio);
       assert.ok(readyStaged(track, row));
@@ -252,6 +296,7 @@ test('all supported formats write audio tags and cover and safely import exact s
       const restored = await audio.inspect(sourceFile(track.staged.handle, null, [batch.name, ...row.path], true));
       restoreStaged(restored);
       assert.equal(restored.tags.title, tags.title);
+      assert.equal(restored.tags.genre, 'Рок; Jazz');
       assert.equal(restored.tags.album_artist, tags.album_artist);
       assert.equal(restored.cover.embedded, true);
       assert.ok(readyStaged(restored, row));

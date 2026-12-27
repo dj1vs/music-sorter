@@ -13,6 +13,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 from urllib.parse import urlencode
 
 from .audio import Audio, find_ffmpeg
+from .bulk import apply_changes, preview_changes, suggested_groups, tag_counts
 from .genius import Genius
 from .importer import delete_source, import_track, make_plan, ready_staged, stage, staging_folder
 from .lookup import Candidate, MusicBrainz
@@ -114,6 +115,8 @@ class Window:
         header = ttk.Frame(page)
         header.grid(row=0, column=0, sticky='ew', pady=(0, 12))
         ttk.Label(header, text='Music Sorter', style='Title.TLabel').pack(side='left')
+        self.bulk_button = ttk.Button(header, text='Массовая правка…', command=self.bulk_edit)
+        self.bulk_button.pack(side='right')
         ttk.Label(header, textvariable=self.summary, style='Accent.TLabel').pack(side='left', padx=18, pady=(8, 0))
 
         cards = ttk.Frame(page)
@@ -151,10 +154,10 @@ class Window:
         body.rowconfigure(0, weight=1)
         grid = ttk.Frame(body)
         grid.grid(row=0, column=0, sticky='nsew', padx=(0, 12))
-        keys = ('file', 'title', 'artist', 'album', 'track', 'state')
+        keys = ('file', 'title', 'artist', 'album', 'genre', 'track', 'state')
         self.table = ttk.Treeview(grid, columns=keys, show='headings', selectmode='extended')
-        for key, label, width, minimum in zip(keys, ('Файл', 'Title', 'Artist', 'Album', '№', 'Статус'),
-                                               (150, 128, 110, 110, 44, 153), (105, 78, 70, 65, 38, 108)):
+        for key, label, width, minimum in zip(keys, ('Файл', 'Title', 'Artist', 'Album', 'Жанр', '№', 'Статус'),
+                                               (140, 118, 110, 105, 100, 44, 153), (95, 78, 70, 65, 66, 38, 108)):
             self.table.heading(key, text=label, anchor='w')
             self.table.column(key, width=width, minwidth=minimum, stretch=key != 'track',
                               anchor='center' if key == 'track' else 'w')
@@ -199,7 +202,7 @@ class Window:
             self.entries[key] = entry
 
         cover = ttk.Frame(side, style='Panel.TFrame')
-        cover.grid(row=13, column=0, columnspan=2, sticky='ew', pady=(4, 5))
+        cover.grid(row=15, column=0, columnspan=2, sticky='ew', pady=(4, 5))
         self.image = tk.Label(cover, text='Обложка', background=INPUT, foreground=MUTED, width=14, height=4,
                               highlightbackground=LINE, highlightthickness=1)
         self.image.pack(side='left', padx=(0, 9))
@@ -208,11 +211,11 @@ class Window:
         ttk.Label(cover_info, textvariable=self.cover_origin, style='Hint.TLabel', wraplength=168).pack(anchor='w')
         self.cover_button = self.button(cover_info, 'Выбрать обложку…', self.choose_cover)
         editor_actions = ttk.Frame(side, style='Panel.TFrame')
-        editor_actions.grid(row=14, column=0, columnspan=2, sticky='w')
+        editor_actions.grid(row=16, column=0, columnspan=2, sticky='w')
         self.apply_button = self.button(editor_actions, 'Применить', self.apply_fields)
         self.lookup_button = self.button(editor_actions, 'Поиск релиза…', self.lookup)
         ttk.Label(side, textvariable=self.edit_note, style='Hint.TLabel', wraplength=304).grid(
-            row=15, column=0, columnspan=2, sticky='w', pady=(4, 0))
+            row=17, column=0, columnspan=2, sticky='w', pady=(4, 0))
 
         bottom = ttk.Frame(page)
         bottom.grid(row=4, column=0, sticky='ew', pady=(10, 0))
@@ -255,6 +258,7 @@ class Window:
             self.add_files_button: True, self.add_folder_button: True, self.safe_button: True,
             self.sources_button: self.paths, self.collection_button: True,
             self.scan_button: self.paths and self.collection, self.structure_button: self.tracks,
+            self.bulk_button: any(not t.error and not t.imported for t in self.tracks),
             self.exclude_button: self.selection, self.cover_button: editable, self.apply_button: editable,
             self.conflict_button: has_conflict, self.single_button: editable and len(self.selection) == 1,
             self.lookup_button: editable and len(self.selection) == 1,
@@ -437,7 +441,8 @@ class Window:
             tags = ('alternate',) if index % 2 else ()
             tags += ('good',) if track.imported or staged else ('problem',) if entry.issue else ()
             self.table.insert('', 'end', iid=iid, values=(track.source.name, track.tags.get('title', ''),
-                              track.tags.get('artist', ''), track.tags.get('album', ''), track.tags.get('track', ''),
+                              track.tags.get('artist', ''), track.tags.get('album', ''), track.tags.get('genre', ''),
+                              track.tags.get('track', ''),
                               state), tags=tags)
             self.items[iid] = track
             if track in self.selection:
@@ -541,6 +546,14 @@ class Window:
             self.fill_table()
             self.show_track()
             self.status.set('Теги в списке обновлены.')
+
+    def bulk_edit(self) -> None:
+        current = self.selection[0].tags if len(self.selection) == 1 else {}
+        if any(value.get() != current.get(key, '') for key, value in self.fields.items()):
+            messagebox.showinfo('Редактор тегов', 'Сначала нажмите «Применить» в редакторе, чтобы учесть введённые правки.',
+                                parent=self.root)
+            return
+        BulkDialog(self)
 
     def toggle_single(self) -> None:
         if self.busy or len(self.selection) != 1:
@@ -935,7 +948,7 @@ class Window:
                     track = audio.inspect(path, collection)
                     from_tags = all(track.provenance.get(key) == 'Тег файла' or
                                     (key == 'track' and track.provenance.get(key) == 'Один трек по тегам')
-                                    for key in FIELDS)
+                                    for key in FIELDS if track.tags.get(key))
                     if not track.error and not track.missing() and track.cover.stream is not None and from_tags:
                         track.staged = Staged(path, path.relative_to(batch), collection, track.stamp)
                     restored.append(track)
@@ -1013,6 +1026,161 @@ class Window:
                 self.details('Файлы с ошибками', failed)
 
         self.task('Подготовка…' if preparing else 'Импорт…', work, done)
+
+
+class BulkDialog:
+    def __init__(self, window: Window):
+        self.window = window
+        self.dialog = window.dialog('Массовая правка', '790x560')
+        self.dialog.minsize(630, 510)
+        self.form = ttk.Frame(self.dialog, padding=16)
+        self.form.pack(fill='both', expand=True)
+        self.mode = ''
+        self.only_selected = tk.BooleanVar()
+        scope = ttk.Checkbutton(self.form, variable=self.only_selected, command=self.setup,
+                                text=f'Только выделенные треки ({len(window.selection)} из {len(window.tracks)})')
+        scope.pack(anchor='w')
+        if not window.selection:
+            scope.state(['disabled'])
+        modes = ttk.Frame(self.form)
+        modes.pack(anchor='w', pady=10)
+        self.buttons = {}
+        for key, caption in [('genre', 'Похожие жанры'), ('rename', 'Переименовать жанр'), ('artist', 'Исполнители')]:
+            self.buttons[key] = window.button(modes, caption, lambda value=key: self.setup(value))
+        self.hint = ttk.Label(self.form, text='Выберите действие. Проверка охватывает текущий список без повторного чтения файлов.',
+                              style='Soft.TLabel', wraplength=590)
+        self.hint.pack(anchor='w')
+        self.body = ttk.Frame(self.form)
+        self.body.pack(fill='both', expand=True, pady=(8, 0))
+
+    def setup(self, mode=None):
+        self.mode = mode or self.mode
+        if not self.mode:
+            return
+        for key, button in self.buttons.items():
+            button.configure(style='Primary.TButton' if key == self.mode else 'TButton')
+        for child in self.body.winfo_children():
+            child.destroy()
+        self.tracks = self.window.selection if self.only_selected.get() else self.window.tracks
+        self.field = 'artist' if self.mode == 'artist' else 'genre'
+        self.counts = tag_counts(self.tracks, self.field)
+        if not self.counts:
+            self.hint.configure(text='В этом списке нет доступных для правки значений.')
+            return
+        values = sorted(self.counts, key=str.casefold)
+        self.name = tk.StringVar()
+        if self.mode == 'rename':
+            self.hint.configure(text='Укажите точное написание с учётом регистра. Другие жанры в том же теге сохранятся.')
+            ttk.Label(self.body, text='Исходный жанр').pack(anchor='w')
+            self.original = ttk.Combobox(self.body, values=values)
+            self.original.pack(fill='x', pady=(3, 10))
+            self.original.focus_set()
+        else:
+            self.hint.configure(text='Проверьте варианты Artist. Исполнитель альбома и папки останутся прежними.'
+                                if self.field == 'artist' else 'Выберите группу и отметьте варианты жанра для замены.')
+            self.groups = suggested_groups(self.counts, self.field)
+            labels = [f'{i} / {len(self.groups)}   ·   {"  /  ".join(group)}' for i, group in enumerate(self.groups, 1)]
+            self.group = ttk.Combobox(self.body, values=labels, state='readonly')
+            self.group.pack(fill='x')
+            self.group.bind('<<ComboboxSelected>>', self.select_group)
+            ttk.Label(self.body, text='Щёлкните по варианту, чтобы включить или исключить его.', style='Soft.TLabel').pack(
+                anchor='w', pady=(8, 3))
+            frame = ttk.Frame(self.body)
+            frame.pack(fill='both', expand=True)
+            self.members = tk.Listbox(frame, selectmode='multiple', exportselection=False, height=4, bg=PANEL, fg=TEXT,
+                                      selectbackground=ACCENT, selectforeground=INK, relief='flat')
+            scrollbar = ttk.Scrollbar(frame, command=self.members.yview)
+            self.members.configure(yscrollcommand=scrollbar.set)
+            scrollbar.pack(side='right', fill='y')
+            self.members.pack(fill='both', expand=True)
+            add = ttk.Frame(self.body)
+            add.pack(fill='x', pady=6)
+            self.extra = ttk.Combobox(add, values=values)
+            self.extra.bind('<Return>', lambda _event: self.add_member())
+            self.extra.pack(side='left', fill='x', expand=True, padx=(0, 6))
+            self.window.button(add, 'Добавить вариант', self.add_member)
+            if labels:
+                self.group.current(0)
+            else:
+                self.group.set('Групп не найдено. Выберите варианты вручную.')
+                self.group.state(['disabled'])
+            self.select_group()
+        ttk.Label(self.body, text='Новое название').pack(anchor='w')
+        ttk.Entry(self.body, textvariable=self.name).pack(fill='x', pady=4)
+        actions = ttk.Frame(self.body)
+        actions.pack(anchor='w', pady=(6, 0))
+        self.window.button(actions, 'Показать изменения', self.preview, primary=True)
+        self.window.button(actions, 'Отмена', self.dialog.destroy)
+
+    def select_group(self, _event=None):
+        self.variants = self.groups[self.group.current()].copy() if self.groups else []
+        self.members.delete(0, 'end')
+        for value in self.variants:
+            self.members.insert('end', f'  {value}   ·   {self.counts[value]}')
+        self.members.selection_set(0, 'end')
+        self.name.set(self.variants[0] if self.variants else '')
+        self.extra.set('')
+
+    def add_member(self):
+        value = self.extra.get().strip()
+        if value not in self.counts:
+            messagebox.showinfo('Массовая правка', 'Выберите значение из текущего списка.', parent=self.dialog)
+            return
+        if value not in self.variants:
+            self.variants.append(value)
+            self.members.insert('end', f'  {value}   ·   {self.counts[value]}')
+        index = self.variants.index(value)
+        self.members.selection_set(index)
+        self.members.see(index)
+        self.extra.set('')
+
+    def preview(self):
+        selected = ({self.original.get().strip()} if self.mode == 'rename'
+                    else {self.variants[i] for i in self.members.curselection()})
+        try:
+            changes = preview_changes(self.tracks, self.field, selected, self.name.get())
+            if not changes:
+                raise ValueError('Нет треков для изменения. Проверьте написание и новое название.')
+        except ValueError as error:
+            messagebox.showinfo('Массовая правка', str(error), parent=self.dialog)
+            return
+        self.form.pack_forget()
+        review = ttk.Frame(self.dialog, padding=16)
+        review.pack(fill='both', expand=True)
+        ttk.Label(review, text=f'Подтвердить изменения?   ·   {FIELDS[self.field]}   ·   Треков {len(changes)}',
+                  style='Accent.TLabel').pack(anchor='w')
+        grid = ttk.Frame(review)
+        grid.pack(fill='both', expand=True, pady=10)
+        table = ttk.Treeview(grid, columns=('title', 'before', 'after', 'path'), show='headings')
+        for key, label in zip(table['columns'], ('Трек', 'Было', 'Станет', 'Исходный путь')):
+            table.heading(key, text=label, anchor='w')
+            table.column(key, width=170, minwidth=120)
+        self.window.scrolling_table(grid, table)
+        for c in changes:
+            table.insert('', 'end', values=(c.track.tags.get('title') or c.track.source.name, c.before, c.after, str(c.track.source)))
+        ttk.Label(review, text='Изменятся только теги в списке. Подготовленные копии этих треков нужно будет создать заново.',
+                  style='Soft.TLabel', wraplength=590).pack(anchor='w')
+
+        def back():
+            review.destroy()
+            self.form.pack(fill='both', expand=True)
+
+        def confirm():
+            try:
+                apply_changes(changes)
+            except ValueError as error:
+                messagebox.showerror('Массовая правка', str(error), parent=self.dialog)
+                self.dialog.destroy()
+                return
+            self.dialog.destroy()
+            self.window.fill_table()
+            self.window.show_track()
+            self.window.status.set(f'Обновлено треков · {len(changes)}. Для записи изменений импортируйте копии.')
+
+        actions = ttk.Frame(review)
+        actions.pack(anchor='w', pady=(8, 0))
+        self.window.button(actions, 'Нет, вернуться', back)
+        self.window.button(actions, 'Да, применить', confirm, primary=True)
 
 
 def main() -> None:
