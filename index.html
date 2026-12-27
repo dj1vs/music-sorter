@@ -15,7 +15,14 @@
   <main id="catalog">
     <header class="top">
       <h1 class="brand" lang="en"><span class="hex" aria-hidden="true"><span></span></span>Music Sorter</h1>
-      <label class="safe-toggle"><input id="safe" type="checkbox" checked> Безопасный режим</label>
+      <fieldset class="import-mode" aria-describedby="mode-hint">
+        <legend>Способ импорта</legend>
+        <div class="mode-options">
+          <label><input id="safe" type="radio" name="import-mode" checked> Сначала копии</label>
+          <label><input id="direct" type="radio" name="import-mode"> Сразу в коллекцию</label>
+        </div>
+        <p id="mode-hint" aria-live="polite"></p>
+      </fieldset>
     </header>
 
     <section class="setup" aria-labelledby="import-title">
