@@ -35,31 +35,6 @@ const selectedOne = () => state.selected.size === 1 ? selection()[0] : null;
 const outputName = path => path?.join(' / ') ?? '';
 const wholePath = path => `${state.collection?.name ?? ''} / ${outputName(path)}`;
 
-function showPage(focus = false) {
-  const catalogOpen = location.hash === '#catalog';
-  if (byId('contents').hidden === catalogOpen) return;
-  byId('contents').hidden = catalogOpen;
-  byId('catalog').hidden = !catalogOpen;
-  if (focus) {
-    byId(catalogOpen ? 'page-title' : 'book-title').focus({ preventScroll: true });
-    window.scrollTo(0, 0);
-  }
-}
-
-function openCatalog() {
-  if (location.hash === '#catalog') return;
-  location.hash = 'catalog';
-  showPage(true);
-}
-
-function showAbout() {
-  showDialog('О программе',
-    text('p', 'Music Sorter раскладывает музыку по исполнителям и альбомам. Аудиофайлы обрабатываются на вашем устройстве.'),
-    text('p', 'Добавьте папку или отдельные файлы. Выберите папку коллекции для готовых треков и нажмите «Анализировать». Проверьте теги, обложки и структуру папок.'),
-    text('p', 'В безопасном режиме сначала нажмите «Подготовить копии». Они сохранятся в этом браузере и будут доступны в разделе «Резервные партии». Для записи в коллекцию подтвердите импорт.'),
-    text('p', 'Для поиска релизов программа может отправлять названия, имена исполнителей и идентификаторы в MusicBrainz и Genius.'));
-}
-
 function showDialog(title, ...nodes) {
   if (dialog.open) dialog.close();
   byId('modal-title').textContent = title;
@@ -116,12 +91,14 @@ function updateControls() {
   enable('exclude', idle && chosen.length > 0);
   enable('select-all', idle && state.tracks.length > 0);
   enable('reserve', idle && hasReserve);
-  for (const button of document.querySelectorAll('[data-command]')) {
-    button.disabled = byId(button.dataset.command).disabled;
-  }
-  byId('resume').hidden = !state.picked.length && !state.collection && !state.tracks.length;
+  byId('catalog').classList.toggle('has-tracks', state.tracks.length > 0);
+  byId('choose-collection').classList.toggle('primary', !state.collection);
+  byId('scan').hidden = !state.picked.length;
+  byId('scan').classList.toggle('primary', Boolean(state.collection && !state.tracks.length));
+  byId('stage').hidden = !safe.checked || !state.tracks.length;
   enable('safe', idle && hasReserve);
   enable('stage', idle && hasReserve && safe.checked && eligible.length > ready.length);
+  byId('stage').classList.toggle('primary', Boolean(state.collection && !ready.length && eligible.length));
   enable('import', idle && state.collection && (safe.checked ? ready.length : eligible.length));
   enable('editor-fields', editable);
   enable('single', editable && track);
@@ -177,7 +154,8 @@ function rowState(track, entry) {
   if (track.imported) return ['Импортирован', 'done'];
   if (entry.issue) return [entry.issue, 'alert'];
   if (entry.overwrite) return [readyStaged(track, entry) ? 'Копия готова · перезапись' : 'Перезапись разрешена', 'done'];
-  return [readyStaged(track, entry) ? 'Копия подготовлена' : 'Готов к импорту', 'done'];
+  if (readyStaged(track, entry)) return ['Копия подготовлена', 'done'];
+  return [safe.checked ? 'К подготовке' : 'Готов к импорту', 'done'];
 }
 
 function renderRows() {
@@ -211,11 +189,10 @@ function renderRows() {
     row.addEventListener('click', event => { if (event.target !== check) setSelection(event.ctrlKey || event.metaKey); });
     row.addEventListener('keydown', event => { if (event.key === 'Enter' && event.target === row) setSelection(false); });
     stateCell.addEventListener('dblclick', () => { if (!state.busy) openConflict(track); });
-    rowElements.set(track, { row, check });
+    rowElements.set(track, { row, check, stateCell });
     fragment.append(row);
   }
   rowList.replaceChildren(fragment);
-  byId('empty').hidden = state.tracks.length > 0;
   renderEditor();
 }
 
@@ -231,9 +208,7 @@ async function run(work) {
   try { await work(); }
   catch (error) {
     if (error.name !== 'AbortError') {
-      const message = error.message || String(error);
-      if (byId('catalog').hidden) showDialog('Ошибка', text('p', message));
-      else status(message);
+      status(error.message || String(error));
     }
   } finally {
     state.busy = false;
@@ -386,10 +361,8 @@ function openBulk() {
 function updatePicked() {
   const folders = state.picked.filter(handle => handle.kind === 'directory').length;
   const files = state.picked.length - folders;
-  byId('source-label').textContent = state.picked.length ? `Папок ${folders} · Файлов ${files}` : 'Папки и файлы с новой музыкой';
-  byId('empty-hint').textContent = state.picked.length
-    ? 'Нажмите «Анализировать», чтобы прочитать теги.'
-    : 'Добавьте музыку и нажмите «Анализировать».';
+  byId('show-sources').hidden = !state.picked.length;
+  byId('show-sources').textContent = `Папок ${folders} · Файлов ${files}`;
 }
 
 async function addSources(handles) {
@@ -401,7 +374,6 @@ async function addSources(handles) {
     if (!duplicate) state.picked.push(selected);
   }
   updatePicked();
-  openCatalog();
   status('Нажмите «Анализировать», чтобы прочитать источники.');
 }
 
@@ -432,6 +404,7 @@ function showSources() {
       state.tracks = remaining;
       updatePicked();
       await replan();
+      status(state.picked.length ? 'Список источников обновлён.' : 'Добавьте папку или файлы с музыкой.');
     });
   })));
 }
@@ -461,11 +434,11 @@ async function scanHandles(handles, reserve = false) {
 
 async function chooseCollection() {
   const collection = await window.showDirectoryPicker({ id: 'music-sorter-collection', mode: 'readwrite' });
-  openCatalog();
   if (state.collection && await state.collection.isSameEntry(collection)) return;
   applyFields();
   state.collection = collection;
-  byId('collection-label').textContent = collection.name;
+  byId('collection-label').textContent = `Коллекция · ${collection.name}`;
+  byId('choose-collection').title = `Сменить коллекцию «${collection.name}»`;
   const kept = [];
   for (const track of state.tracks) {
     if (track.source.reserve || await collection.resolve(track.source.handle) === null) {
@@ -477,7 +450,8 @@ async function chooseCollection() {
   }
   state.tracks = kept;
   await replan();
-  status(`Выбрана коллекция «${collection.name}».`);
+  status(state.tracks.length ? `Выбрана коллекция «${collection.name}».`
+    : state.picked.length ? 'Нажмите «Анализировать», чтобы прочитать теги.' : 'Добавьте папку или файлы с музыкой.');
 }
 
 function removeFromList(tracks, keep = null) {
@@ -697,6 +671,7 @@ async function copyTracks(preparing, entries, useSafe) {
     } catch (error) { errors.push(`${track.source.name} · ${error.message}`); }
   }
   await replan();
+  if (preparing && count) byId('reserve').hidden = false;
   status(`${preparing ? 'Подготовлено' : 'Импортировано'} ${count} · Ошибок ${errors.length}`);
   if (errors.length) details('Файлы с ошибками', errors);
 }
@@ -708,18 +683,26 @@ async function showReserve() {
   batches.sort((a, b) => b.name.localeCompare(a.name));
   const nodes = batches.length ? batches.map(batch => actions(text('span', batch.name), action('Загрузить', () => {
     dialog.close();
-    openCatalog();
     run(async () => { safe.checked = true; await scanHandles([batch], true); });
-  }))) : [text('p', 'Резервных партий пока нет.')];
-  showDialog('Резервные партии · temp_music', ...nodes);
+  }))) : [text('p', 'Сохранённых копий пока нет.')];
+  showDialog('Сохранённые копии', ...nodes);
 }
 
-window.addEventListener('hashchange', () => showPage(true));
-showPage();
-byId('about').addEventListener('click', showAbout);
-for (const button of document.querySelectorAll('[data-command]')) {
-  button.addEventListener('click', () => byId(button.dataset.command).click());
+async function offerSavedCopies() {
+  try {
+    const root = await reserveRoot(false);
+    for await (const handle of root.values()) {
+      if (handle.kind === 'directory') {
+        byId('reserve').hidden = false;
+        break;
+      }
+    }
+  } catch (error) {
+    if (error.name !== 'NotFoundError') console.warn('Не удалось проверить сохранённые копии', error);
+  }
 }
+
+if (hasReserve) offerSavedCopies();
 byId('unsupported').hidden = hasPickers;
 if (!hasReserve) safe.checked = false;
 byId('add-files').addEventListener('click', () => run(async () => {
@@ -733,7 +716,12 @@ byId('choose-collection').addEventListener('click', () => run(chooseCollection))
 byId('show-sources').addEventListener('click', showSources);
 byId('scan').addEventListener('click', () => run(() => scanHandles(state.picked)));
 byId('bulk').addEventListener('click', openBulk);
-byId('safe').addEventListener('change', updateControls);
+byId('safe').addEventListener('change', () => {
+  for (const [track, { stateCell }] of rowElements) {
+    stateCell.textContent = rowState(track, state.plan.get(track))[0];
+  }
+  updateControls();
+});
 byId('select-all').addEventListener('change', event => {
   state.selected = new Set(event.target.checked ? state.tracks : []);
   renderEditor();

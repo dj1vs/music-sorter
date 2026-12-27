@@ -187,9 +187,9 @@ export async function publish(root, path, blob, expected = null) {
   return globalThis.navigator?.locks ? navigator.locks.request(`music-sorter:${pathKey(path)}`, write) : write();
 }
 
-export async function reserveRoot() {
+export async function reserveRoot(create = true) {
   const root = await navigator.storage.getDirectory();
-  return root.getDirectoryHandle('temp_music', { create: true });
+  return root.getDirectoryHandle('temp_music', { create });
 }
 
 export async function createBatch(root) {
