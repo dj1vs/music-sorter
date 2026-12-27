@@ -144,8 +144,14 @@ input[type=checkbox], input[type=radio] { margin: 0; accent-color: var(--ink); w
   letter-spacing: .06em;
 }
 .brand .hex { --size: 38px; }
-.safe-toggle, .single { display: inline-flex; align-items: center; gap: .45rem; white-space: nowrap; }
-.safe-toggle { color: var(--muted); }
+.import-mode { width: min(52%, 28rem); }
+.import-mode legend { padding: 0; color: var(--accent); font-style: italic; }
+.mode-options { display: flex; flex-wrap: wrap; column-gap: 1.25rem; }
+.mode-options label, .single { display: inline-flex; align-items: center; gap: .45rem; white-space: nowrap; }
+.mode-options label { min-height: 2rem; cursor: pointer; }
+.mode-options input { accent-color: var(--accent); }
+.mode-options label:has(:disabled) { color: var(--muted); cursor: default; }
+#mode-hint { color: var(--muted); font-size: .92rem; text-wrap: pretty; }
 .setup {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(380px, 44%);
@@ -345,6 +351,8 @@ dialog::backdrop { background: #1d191463; }
   .counts { margin-left: 0; }
 }
 @media (max-width: 780px) {
+  .top { flex-direction: column; align-items: flex-start; }
+  .import-mode { width: 100%; }
   .setup {
     width: 100%;
     grid-template-columns: minmax(0, 1fr);
@@ -398,7 +406,10 @@ dialog::backdrop { background: #1d191463; }
   .top { padding-block: 1rem; }
   .brand { font-size: 1.23rem; gap: .35em; letter-spacing: .025em; }
   .brand .hex { --size: 24px; }
-  .safe-toggle { font-size: .83rem; gap: .3em; }
+  .mode-options { column-gap: .85rem; font-size: .94rem; }
+  .mode-options label { min-height: 1.85rem; }
+  #mode-hint { margin-top: .2rem; }
+  .record { width: min(45%, 22svh); margin-bottom: .8rem; }
   #choose-collection { padding-inline: .7em; font-size: 1.1rem; }
   .has-tracks .actions button:not(.quiet) { padding-inline: .45em; font-size: .92rem; }
   .toolbar, .editor-actions, .source-buttons, .actions { gap: .4rem; font-size: .92rem; }
@@ -409,7 +420,6 @@ dialog::backdrop { background: #1d191463; }
 }
 @media (max-width: 350px) {
   .brand { font-size: 1rem; }
-  .safe-toggle { font-size: .76rem; }
   .source-buttons svg { display: none; }
   .formats span:first-child { letter-spacing: .05em; word-spacing: normal; }
 }

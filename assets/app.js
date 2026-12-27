@@ -72,6 +72,15 @@ function currentRows() {
   return [...state.plan.entries()].filter(([, entry]) => !entry.issue && entry.path);
 }
 
+function importHint(ready, eligible) {
+  if (!hasReserve) return 'Хранилище браузера недоступно. После подтверждения треки запишутся сразу в коллекцию.';
+  if (!safe.checked) return 'После подтверждения треки с новыми тегами запишутся в коллекцию без сохранения копий в браузере. Исходные файлы не изменятся.';
+  if (ready && ready < eligible) return 'В коллекцию попадут только готовые копии. Чтобы включить остальные треки, нажмите «Подготовить копии» ещё раз.';
+  if (ready && !state.collection) return 'Копии сохранены в браузере. Выберите коллекцию, чтобы импортировать их сейчас или позже.';
+  if (ready) return 'Копии с новыми тегами сохранены в браузере. Нажмите «Импортировать» и подтвердите запись в коллекцию сейчас или позже.';
+  return 'После анализа нажмите «Подготовить копии». Треки с новыми тегами сохранятся в браузере. Импорт можно подтвердить позже.';
+}
+
 function updateControls() {
   const idle = !state.busy;
   const chosen = selection();
@@ -79,6 +88,9 @@ function updateControls() {
   const entry = state.plan.get(track);
   const eligible = currentRows();
   const ready = eligible.filter(([item, row]) => readyStaged(item, row));
+  const hint = byId('mode-hint');
+  const message = importHint(ready.length, eligible.length);
+  if (hint.textContent !== message) hint.textContent = message;
   const editable = idle && chosen.length > 0 && chosen.every(item => !item.error && !item.imported);
   const conflict = entry?.duplicates.length || entry?.existing?.handle;
   enable('add-files', idle && hasPickers);
@@ -97,6 +109,7 @@ function updateControls() {
   byId('scan').classList.toggle('primary', Boolean(state.collection && !state.tracks.length));
   byId('stage').hidden = !safe.checked || !state.tracks.length;
   enable('safe', idle && hasReserve);
+  enable('direct', idle);
   enable('stage', idle && hasReserve && safe.checked && eligible.length > ready.length);
   byId('stage').classList.toggle('primary', Boolean(state.collection && !ready.length && eligible.length));
   enable('import', idle && state.collection && (safe.checked ? ready.length : eligible.length));
@@ -153,8 +166,9 @@ function renderEditor() {
 function rowState(track, entry) {
   if (track.imported) return ['Импортирован', 'done'];
   if (entry.issue) return [entry.issue, 'alert'];
-  if (entry.overwrite) return [readyStaged(track, entry) ? 'Копия готова · перезапись' : 'Перезапись разрешена', 'done'];
-  if (readyStaged(track, entry)) return ['Копия подготовлена', 'done'];
+  const prepared = safe.checked && readyStaged(track, entry);
+  if (entry.overwrite) return [prepared ? 'Копия готова · перезапись' : 'Перезапись разрешена', 'done'];
+  if (prepared) return ['Копия подготовлена', 'done'];
   return [safe.checked ? 'К подготовке' : 'Готов к импорту', 'done'];
 }
 
@@ -683,7 +697,8 @@ async function showReserve() {
   batches.sort((a, b) => b.name.localeCompare(a.name));
   const nodes = batches.length ? batches.map(batch => actions(text('span', batch.name), action('Загрузить', () => {
     dialog.close();
-    run(async () => { safe.checked = true; await scanHandles([batch], true); });
+    safe.checked = true;
+    run(() => scanHandles([batch], true));
   }))) : [text('p', 'Сохранённых копий пока нет.')];
   showDialog('Сохранённые копии', ...nodes);
 }
@@ -704,7 +719,7 @@ async function offerSavedCopies() {
 
 if (hasReserve) offerSavedCopies();
 byId('unsupported').hidden = hasPickers;
-if (!hasReserve) safe.checked = false;
+if (!hasReserve) byId('direct').checked = true;
 byId('add-files').addEventListener('click', () => run(async () => {
   const picked = await window.showOpenFilePicker({ multiple: true, id: 'music-sorter-files', types: [
     { description: 'Аудиофайлы', accept: { 'audio/*': FORMATS } },
@@ -716,7 +731,7 @@ byId('choose-collection').addEventListener('click', () => run(chooseCollection))
 byId('show-sources').addEventListener('click', showSources);
 byId('scan').addEventListener('click', () => run(() => scanHandles(state.picked)));
 byId('bulk').addEventListener('click', openBulk);
-byId('safe').addEventListener('change', () => {
+document.querySelector('.import-mode').addEventListener('change', () => {
   for (const [track, { stateCell }] of rowElements) {
     stateCell.textContent = rowState(track, state.plan.get(track))[0];
   }
@@ -787,7 +802,8 @@ byId('import').addEventListener('click', () => run(async () => {
   if (!entries.length) { status('Нет готовых треков для импорта. Проверьте статусы.'); return; }
   const replaced = entries.filter(([, entry]) => entry.overwrite).length;
   const count = replaced ? `\nБудет перезаписано файлов · ${replaced}` : '';
-  confirmAction('Импорт в коллекцию', `Папка «${state.collection.name}»\nТреков к копированию · ${entries.length}${count}`, 'Подтвердить импорт',
+  const method = useSafe ? 'Будут использованы копии из браузера.' : 'Треки запишутся напрямую, без сохранения копий в браузере.';
+  confirmAction('Импорт в коллекцию', `Папка «${state.collection.name}»\nТреков к копированию · ${entries.length}${count}\n\n${method} Исходные файлы не изменятся.`, 'Подтвердить импорт',
     () => run(() => copyTracks(false, entries, useSafe)));
 }));
 updateControls();
