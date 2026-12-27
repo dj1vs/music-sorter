@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from music_sorter.audio import Audio, find_ffmpeg
+from music_sorter.bulk import apply_changes, preview_changes, suggested_groups, tag_counts
 from music_sorter.genius import Genius
 from music_sorter.importer import delete_source, import_track, make_plan, publish, ready_staged, stage, staging_folder
 from music_sorter.lookup import MusicBrainz
@@ -15,6 +16,49 @@ def tags(**changes):
     result = dict(title='Новая песня', artist='Ева', album_artist='Ева; Мая; Ника', album='Альбом', track='02/09')
     result.update(changes)
     return result
+
+
+class BulkTests(unittest.TestCase):
+    def test_editable_genres_and_exact_rename(self):
+        genres = ['Alt. Rock; Jazz', 'Alternative Rock', 'alt-rock', 'Alt Rock Live', 'Indie', 'Jazz; Indie', 'rock', 'Rock']
+        tracks = [Track(Path('song.mp3'), tags(genre=genre), staged=object()) for genre in genres]
+        groups = suggested_groups(tag_counts(tracks, 'genre'), 'genre')
+        self.assertEqual(len(groups), 2)
+        variants = set(next(group for group in groups if 'Alt. Rock' in group))
+        self.assertEqual(variants, {'Alt. Rock', 'Alternative Rock', 'alt-rock'})
+        variants.remove('alt-rock')
+        variants.add('Indie')
+        changes = preview_changes(tracks, 'genre', variants, ' Alternative Rock ')
+        self.assertEqual(len(changes), 3)
+        self.assertEqual(tracks[0].tags['genre'], genres[0])
+        self.assertIsNotNone(tracks[0].staged)
+        apply_changes(changes)
+        self.assertIsNone(tracks[0].staged)
+        self.assertIsNotNone(tracks[1].staged)
+        self.assertEqual([t.tags['genre'] for t in tracks], ['Alternative Rock; Jazz', 'Alternative Rock', 'alt-rock',
+                         'Alt Rock Live', 'Alternative Rock', 'Jazz; Alternative Rock', 'rock', 'Rock'])
+        self.assertEqual([c.track for c in preview_changes(tracks, 'genre', {'Rock'}, 'Jazz')], [tracks[7]])
+        self.assertEqual(preview_changes(tracks, 'genre', {'Jazz'}, 'Alternative Rock')[0].after, 'Alternative Rock')
+        with self.assertRaises(ValueError):
+            preview_changes(tracks, 'genre', {'Rock'}, ' ')
+
+    def test_artist_order_and_album_artist_are_preserved(self):
+        names = ['Sematary, Ghost Mountain', 'Sematary & Ghost Mountain', 'Ghost Mountain & Sematary', 'Sematary']
+        tracks = [Track(Path('song.mp3'), tags(artist=artist)) for artist in names]
+        tracks.extend([Track(Path('done.mp3'), tags(artist=names[0]), imported=Path('out.mp3')),
+                       Track(Path('bad.mp3'), tags(artist=names[1]), error='failed')])
+        counts = tag_counts(tracks, 'artist')
+        self.assertEqual(counts[names[0]], 1)
+        groups = suggested_groups(counts, 'artist')
+        self.assertEqual(len(groups), 1)
+        self.assertEqual(set(groups[0]), set(names[:2]))
+        changes = preview_changes(tracks, 'artist', set(groups[0]), 'Sematary x Ghost Mountain')
+        self.assertEqual(len(changes), 2)
+        apply_changes(changes)
+        self.assertEqual(tracks[0].tags['artist'], 'Sematary x Ghost Mountain')
+        self.assertEqual(tracks[0].tags['album_artist'], tags()['album_artist'])
+        with self.assertRaises(ValueError):
+            apply_changes(changes)
 
 
 class PlanningTests(unittest.TestCase):
@@ -318,7 +362,7 @@ class AudioTests(unittest.TestCase):
                     self.assertFalse(track.error, track.error)
                     self.assertEqual(track.cover.path, cover)
                     self.assertEqual(track.tags['title'], 'Новая песня')
-                    for key, value in tags().items():
+                    for key, value in tags(genre='Рок; Jazz').items():
                         track.set(key, value, 'Редактор')
                     ready.append((track, before))
             plan = make_plan([track for track, _ in ready], collection)
@@ -336,6 +380,7 @@ class AudioTests(unittest.TestCase):
                     saved = audio.inspect(result, collection)
                     self.assertEqual(saved.tags['album_artist'], tags()['album_artist'])
                     self.assertEqual(saved.tags['title'], tags()['title'])
+                    self.assertEqual(saved.tags['genre'], 'Рок; Jazz')
                     self.assertIsNotNone(saved.cover.stream)
 
 

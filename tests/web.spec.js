@@ -14,7 +14,8 @@ async function setupPickers(page, assets = null) {
       await writer.close();
     };
     if (data) {
-      await put(source, 'original.m4a', data.audio);
+      if (data.audio) await put(source, 'original.m4a', data.audio);
+      for (const [name, bytes] of Object.entries(data.tracks ?? {})) await put(source, name, bytes);
       await put(source, 'cover.png', data.cover);
     }
     window.showDirectoryPicker = async options => options.id === 'music-sorter-collection' ? collection : source;
@@ -114,6 +115,76 @@ test('picks sources, edits, stages, reloads a batch and imports after confirmati
   } finally { await tmp.clean(); }
 });
 
+test('bulk review edits group membership, supports exact rename, cancellation and scoped artist changes', async ({ page }) => {
+  const tmp = await scratch();
+  try {
+    const tracks = {};
+    for (const [i, genre] of ['Alt. Rock', 'Alternative Rock', 'alt-rock', 'Indie', 'Rock'].entries()) {
+      const artist = i === 0 ? 'Sematary, Ghost Mountain' : i === 1 ? 'Sematary & Ghost Mountain' : 'Sematary';
+      tracks[`song${i}.flac`] = (await fixtureAudio(tmp.home, '.flac', {
+        genre, artist, title: `Song ${i}`, track: String(i + 1), album_artist: 'Album Artist', album: 'Release',
+      })).toString('base64');
+    }
+    await page.addInitScript(() => { window.showOpenFilePicker = window.showDirectoryPicker = () => {}; });
+    await page.goto('./');
+    await setupPickers(page, { tracks, cover: (await fixtureCover(tmp.home)).toString('base64') });
+    const click = name => page.getByRole('button', { name, exact: true }).click();
+    const modal = page.getByRole('dialog');
+    const rows = page.locator('#rows tr');
+    await click('Добавить папку');
+    await click('Анализировать');
+    await expect(rows).toHaveCount(5);
+    await click('Подготовить копии');
+    await expect(page.getByRole('status')).toContainText('Подготовлено 5');
+    await click('Массовая правка…');
+    await click('Похожие жанры');
+    await expect(modal.locator('.bulk-members :checked')).toHaveCount(3);
+    await modal.getByRole('checkbox', { name: /alt-rock/ }).uncheck();
+    await modal.getByLabel('Добавить вариант из списка').fill('Indie');
+    await click('Добавить');
+    await modal.getByLabel('Новое название').fill('Alt Rock');
+    await click('Показать изменения');
+    await expect(modal.locator('article')).toHaveCount(3);
+    await expect(modal).toContainText('song3.flac');
+    await expect(modal).not.toContainText('song2.flac');
+    await click('Нет, вернуться');
+    await expect(page.locator('#genre')).toHaveValue('Alt. Rock');
+    await expect(page.locator('#counts')).toContainText('Копий 5');
+    await click('Показать изменения');
+    await click('Да, применить');
+    await expect(page.locator('#genre')).toHaveValue('Alt Rock');
+    await expect(page.locator('#counts')).toContainText('Копий 2');
+    await expect(rows.nth(2)).toContainText('alt-rock');
+    await click('Массовая правка…');
+    await click('Переименовать жанр');
+    await modal.getByLabel('Исходный жанр').fill('Rock');
+    await modal.getByLabel('Новое название').fill('Hard Rock');
+    await click('Показать изменения');
+    await expect(modal.locator('article')).toHaveCount(1);
+    await expect(modal).toContainText('song4.flac');
+    await click('Да, применить');
+    await expect(rows.nth(4)).toContainText('Hard Rock');
+    await click('Массовая правка…');
+    await click('Исполнители');
+    await expect(modal.locator('.bulk-members :checked')).toHaveCount(2);
+    await modal.getByLabel('Новое название').fill('Sematary x Ghost Mountain');
+    await click('Показать изменения');
+    await expect(modal.locator('article')).toHaveCount(2);
+    await click('Да, применить');
+    await expect(page.locator('#artist')).toHaveValue('Sematary x Ghost Mountain');
+    await expect(page.locator('#album_artist')).toHaveValue('Album Artist');
+    await click('Массовая правка…');
+    await modal.getByRole('checkbox', { name: /Только выделенные/ }).check();
+    await click('Переименовать жанр');
+    await modal.getByLabel('Исходный жанр').fill('Alt Rock');
+    await modal.getByLabel('Новое название').fill('Jazz');
+    await click('Показать изменения');
+    await expect(modal.locator('article')).toHaveCount(1);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#genre')).toHaveValue('Alt Rock');
+  } finally { await tmp.clean(); }
+});
+
 test('the published WebAssembly engine round-trips every supported format', async ({ page }) => {
   const tmp = await scratch();
   try {
@@ -136,18 +207,18 @@ test('the published WebAssembly engine round-trips every supported format', asyn
         const file = new File([decode(payload)], name);
         const track = await audio.inspect({ name, handle: { getFile: async () => file } });
         if (track.error) throw new Error(`${ext}: ${track.error}`);
-        for (const [key, value] of Object.entries({ title: 'Песня', artist: 'Artist', album_artist: 'Artist', album: 'Album', track: '02/09' })) {
+        for (const [key, value] of Object.entries({ title: 'Песня', artist: 'Artist', album_artist: 'Artist', album: 'Album', track: '02/09', genre: 'Рок; Jazz' })) {
           setTag(track, key, value);
         }
         track.cover = cover;
         const tagged = await audio.prepare(track);
         const { tags, pictures } = await audio.probe(tagged, ext);
-        result.push({ ext, title: tags.title, embedded: pictures.length });
+        result.push({ ext, title: tags.title, genre: tags.genre, embedded: pictures.length });
       }
       return result;
     }, { fixtures, image });
     expect(result).toHaveLength(7);
-    for (const item of result) expect(item, item.ext).toMatchObject({ title: 'Песня', embedded: 1 });
+    for (const item of result) expect(item, item.ext).toMatchObject({ title: 'Песня', genre: 'Рок; Jazz', embedded: 1 });
   } finally { await tmp.clean(); }
 });
 

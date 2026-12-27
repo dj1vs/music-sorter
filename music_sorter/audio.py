@@ -19,7 +19,7 @@ STREAM = re.compile(r'^\s*Stream #0:(\d+).*?: (Audio|Video): (.*)$', re.M)
 RELEASE_COUNT_TAGS = {'tracktotal', 'totaltracks', 'disc', 'discnumber', 'disctotal', 'totaldiscs'}
 TAG_NAMES = {
     'title': ('title',), 'artist': ('artist',), 'album_artist': ('album_artist', 'albumartist', 'album artist'),
-    'album': ('album',), 'track': ('track', 'tracknumber', 'track_number'),
+    'album': ('album',), 'track': ('track', 'tracknumber', 'track_number'), 'genre': ('genre',),
 }
 
 
@@ -193,7 +193,7 @@ class Audio:
         kind = image_type(cover)
         self.thumbnail(cover)
         suffix = track.source.suffix.lower()
-        metadata = {name: track.tags[name] for name in FIELDS}
+        metadata = {name: track.tags.get(name, '') for name in FIELDS}
         metadata['title'] = clean_title(metadata['title'])
         if track.single:
             metadata['album'] = metadata['title']
@@ -255,12 +255,13 @@ def write_wave(source: Path, target: Path, tags: dict[str, str], cover: bytes, k
     def add_frame(name: bytes, payload: bytes) -> None:
         frames.extend(name + struct.pack('>I', len(payload)) + b'\x00\x00' + payload)
 
-    for key, frame in zip(FIELDS, (b'TIT2', b'TPE1', b'TPE2', b'TALB', b'TRCK')):
-        add_frame(frame, b'\x01\xff\xfe' + tags[key].encode('utf-16-le'))
+    for key, frame in zip(FIELDS, (b'TIT2', b'TPE1', b'TPE2', b'TALB', b'TRCK', b'TCON'), strict=True):
+        if tags.get(key):
+            add_frame(frame, b'\x01\xff\xfe' + tags[key].encode('utf-16-le'))
     add_frame(b'APIC', b'\x00image/' + kind.encode('ascii') + b'\x00\x03\x00' + cover)
     size = len(frames)
     id3 = b'ID3\x03\x00\x00' + bytes((size >> shift) & 127 for shift in (21, 14, 7, 0)) + frames
-    names = {b'INAM': 'title', b'IART': 'artist', b'IPRD': 'album', b'ITRK': 'track', b'IPRT': 'track'}
+    names = {b'INAM', b'IART', b'IPRD', b'ITRK', b'IPRT', b'IGNR'}
 
     def chunk(name: bytes, data: bytes) -> bytes:
         return name + struct.pack('<I', len(data)) + data + b'\x00' * (len(data) % 2)

@@ -3,7 +3,7 @@ import { FIELDS, coverNames, isSingleRelease, localNames, newTrack, setSingle, s
 const MAX_COVER = 15 * 1024 * 1024;
 const OGG = new Set(['.ogg', '.oga', '.opus']);
 const ALIASES = { title: ['title'], artist: ['artist'], album: ['album'], album_artist: ['album_artist', 'albumartist', 'album artist'],
-  track: ['track', 'tracknumber', 'track_number'] };
+  track: ['track', 'tracknumber', 'track_number'], genre: ['genre'] };
 const COUNT_TAGS = new Set(['tracktotal', 'totaltracks', 'disc', 'discnumber', 'disctotal', 'totaldiscs']);
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -93,10 +93,11 @@ export function writeWave(source, tags, picture, type) {
   const view = new DataView(source.buffer, source.byteOffset, source.byteLength);
   const fourCC = offset => decoder.decode(source.subarray(offset, offset + 4));
   if (source.length < 12 || fourCC(0) !== 'RIFF' || fourCC(8) !== 'WAVE') throw new Error('Поддерживается WAV в контейнере RIFF.');
-  const textFrames = { title: 'TIT2', artist: 'TPE1', album_artist: 'TPE2', album: 'TALB', track: 'TRCK' };
+  const textFrames = { title: 'TIT2', artist: 'TPE1', album_artist: 'TPE2', album: 'TALB', track: 'TRCK', genre: 'TCON' };
   const frame = (name, value) => [encoder.encode(name), uint32(value.length), new Uint8Array(2), value];
   const frames = Object.entries(textFrames).flatMap(([key, field]) => {
     const value = tags[key];
+    if (!value) return [];
     const text = new Uint8Array(3 + 2 * value.length);
     text.set([1, 255, 254]);
     const utf16 = new DataView(text.buffer);
@@ -108,7 +109,7 @@ export function writeWave(source, tags, picture, type) {
   const id3 = [encoder.encode('ID3'), Uint8Array.from([3, 0, 0, ...[21, 14, 7, 0].map(shift => (size >>> shift) & 127)]), ...frames];
   const chunks = [encoder.encode('WAVE'), ...riffChunk('id3 ', id3)];
   const end = Math.min(view.getUint32(4, true) + 8, source.length);
-  const replaced = new Set(['INAM', 'IART', 'IPRD', 'ITRK', 'IPRT']);
+  const replaced = new Set(['INAM', 'IART', 'IPRD', 'ITRK', 'IPRT', 'IGNR']);
   for (let offset = 12; offset + 8 <= end;) {
     const name = fourCC(offset);
     const size = view.getUint32(offset + 4, true);
@@ -220,7 +221,7 @@ export class AudioProcessor {
     if (stamp(file) !== track.stamp) throw new Error('Исходник изменился. Повторите анализ.');
     const extension = suffix(file.name);
     const input = `input${extension}`;
-    const tags = Object.fromEntries(Object.keys(FIELDS).map(key => [key, track.tags[key]]));
+    const tags = Object.fromEntries(Object.keys(FIELDS).map(key => [key, track.tags[key] ?? '']));
     if (track.single) {
       tags.album = tags.title;
       tags.track = '01/1';
@@ -255,7 +256,7 @@ export class AudioProcessor {
       const checked = await this.probeLoaded(target, output('checked.ffmeta'));
       const trackParts = value => String(value).split('/').map(Number).join('/');
       for (const [key, value] of Object.entries(tags)) {
-        const saved = ALIASES[key].map(alias => checked.tags[alias]).find(Boolean);
+        const saved = ALIASES[key].map(alias => checked.tags[alias]).find(Boolean) ?? '';
         const matched = key === 'track' ? trackNumber(saved) === trackNumber(value) && trackParts(saved) === trackParts(value) : saved === value;
         if (!matched) throw new Error(`Проверка записи не пройдена: ${FIELDS[key]}.`);
       }

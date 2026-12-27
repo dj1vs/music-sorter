@@ -10,7 +10,7 @@ APP_DIR = Path(__file__).resolve().parent.parent
 STAGING = APP_DIR / 'temp_music'
 FORMATS = {'.mp3', '.flac', '.m4a', '.ogg', '.oga', '.opus', '.wav'}
 AUDIO_SUFFIXES = FORMATS | {'.aac', '.aif', '.aiff', '.alac', '.ape', '.m4b', '.mp4', '.wma', '.wv'}
-FIELDS = dict(title='Title', artist='Artist', album_artist='Album Artist', album='Album', track='Track')
+FIELDS = dict(title='Title', artist='Artist', album_artist='Album Artist', album='Album', track='Track', genre='Жанр')
 NUMBERED = re.compile(r'^([0-9]{1,4})\s*[-–—]\s*(\S.*)$')
 SOUNDCLOUD_NAME = re.compile(r'(?P<label>.+)_(?P<id>[0-9]{6,12}) - (?P<uploader>\S.*)')
 PROMO_SUFFIX = re.compile(r'\s*\[[^\[\]]*\b(?:exclusive|premiere|free download)\b[^\[\]]*\]\s*$', re.I)
@@ -90,7 +90,7 @@ class Track:
         self.imported = None
 
     def missing(self) -> list[str]:
-        missing = [label for name, label in FIELDS.items() if not self.tags.get(name)]
+        missing = [label for name, label in FIELDS.items() if name != 'genre' and not self.tags.get(name)]
         if self.tags.get('track') and not 1 <= (track_number(self.tags['track']) or 0) <= 99:
             missing.append('Track от 01 до 99 (например, 02/12)')
         if self.cover is None:

@@ -224,7 +224,9 @@ fieldset { padding: 0; border: 0; min-width: 0; }
 .tag-field { display: grid; grid-template-columns: auto 1fr; align-items: baseline; column-gap: .3rem; margin-bottom: .5rem; }
 .tag-field label { font-size: .96rem; }
 .tag-field span { color: var(--muted); font-size: .82rem; text-align: right; font-style: italic; }
-.tag-field input, .dialog-body input[type=url] {
+.tag-field input, .dialog-body input[type=url], .bulk-form input:not([type=checkbox]), .bulk-form select {
+  font: inherit;
+  color: inherit;
   grid-column: 1 / -1;
   width: 100%;
   border: 0;
@@ -278,6 +280,24 @@ dialog::backdrop { background: #1d191463; }
 .dialog-body .dialog-actions a { padding: .4rem .55rem; }
 .dialog-body .candidate { display: block; padding: .6rem; background: var(--wash); }
 .dialog-body .candidate p { margin-block: .3rem; }
+.bulk-form > * + *, .bulk-form fieldset > * + * { margin-top: .75rem; }
+.bulk-form label { display: block; }
+.bulk-form select { min-width: 0; max-width: 100%; }
+.bulk-form .bulk-scope, .bulk-modes, .bulk-add, .bulk-members label { display: flex; align-items: center; gap: .5rem; }
+.bulk-modes { flex-wrap: wrap; }
+.bulk-modes [aria-pressed=true] { border-color: var(--accent); color: var(--accent); background: var(--wash); }
+.bulk-members { max-height: 23svh; overflow: auto; margin-block: .6rem; }
+.bulk-members label { cursor: pointer; padding: .25rem .4rem; }
+.bulk-members label:has(:checked) { background: var(--wash); }
+.bulk-members .muted { margin-left: auto; }
+.bulk-add input { flex: 1; min-width: 0; }
+.bulk-add button { flex: none; }
+.bulk-error { color: var(--accent); }
+.bulk-error:empty { display: none; }
+.bulk-preview { overflow-y: auto; max-height: 44svh; border-block: 1px solid var(--line); }
+.bulk-preview article { padding: .48rem .25rem; }
+.bulk-preview article + article { border-top: 1px solid var(--line); }
+.bulk-preview strong { color: var(--accent); font-weight: normal; }
 
 @media (max-width: 1170px) {
   .location { flex-wrap: wrap; }
@@ -305,7 +325,7 @@ dialog::backdrop { background: #1d191463; }
   tbody tr {
     display: grid;
     grid-template-columns: 2.2rem minmax(0, 1fr) auto;
-    grid-template-areas: "check track number" "check artist artist" "check album album" "check status status";
+    grid-template-areas: "check track number" "check artist artist" "check album album" "check genre genre" "check status status";
     padding-block: .5rem;
     border-bottom: 1px solid var(--line);
   }
@@ -314,12 +334,19 @@ dialog::backdrop { background: #1d191463; }
   td:nth-child(2) { grid-area: track; }
   td:nth-child(3) { grid-area: artist; }
   td:nth-child(4) { grid-area: album; font-style: italic; }
-  td:nth-child(5) { grid-area: number; max-width: 5rem; }
+  td:nth-child(5) { grid-area: genre; color: var(--muted); }
+  td:nth-child(6) { grid-area: number; max-width: 5rem; }
   .row-state { grid-area: status; margin-top: .2rem; }
   tr.active td:first-child { box-shadow: none; }
   tr.active { box-shadow: inset 3px 0 var(--accent); }
 }
 @media (max-width: 540px) {
+  .dialog-body:has(.bulk-form) { padding: .65rem; }
+  .bulk-form > * + *, .bulk-form fieldset > * + * { margin-top: .5rem; }
+  .bulk-modes { gap: .3rem; font-size: .89rem; }
+  .bulk-modes button { flex: auto; }
+  .bulk-form .bulk-scope { font-size: .92rem; }
+  .bulk-form .dialog-actions { font-size: .9rem; }
   .brand { font-size: 1.2rem; }
   .brand .hex { --size: 26px; }
   .top h1 { font-size: 1.45rem; }
