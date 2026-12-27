@@ -3,6 +3,7 @@ import { applyChanges, previewChanges, suggestedGroups, tagCounts } from './bulk
 import { Catalog, searchTerms } from './catalog.js';
 import { FIELDS, FORMATS, missing, setCover, setSingle, setTag } from './core.js';
 import { createEngine } from './engine.js';
+import { openLibrary } from './library.js';
 import { allowReplacement, collectSources, createBatch, deleteSource, fillKnownAlbum, importTrack, linkSourceFolder,
   makePlan, readyStaged, reserveRoot, restoreStaged, sourceLabel, stage } from './storage.js';
 
@@ -21,6 +22,9 @@ let processor;
 let artworkUrl;
 let shownArt;
 let pageTrack;
+let library;
+let sourceId;
+let pendingCollection;
 
 const status = message => { byId('status').textContent = message; };
 const text = (tag, value, className = '') => {
@@ -84,8 +88,12 @@ function updateControls() {
   enable('add-files', idle && hasPickers);
   enable('add-folder', idle && hasPickers);
   enable('choose-collection', idle && hasPickers);
+  enable('another-collection', idle && hasPickers);
+  enable('forget-collection', idle);
+  byId('another-collection').hidden = !pendingCollection;
+  byId('forget-collection').hidden = !state.collection && !pendingCollection;
   enable('show-sources', idle && state.picked.length > 0);
-  enable('scan', idle && state.picked.length > 0);
+  enable('scan', idle && !pendingCollection && state.picked.length > 0);
   enable('bulk', idle && state.tracks.some(item => !item.error && !item.imported));
   enable('structure', idle && state.tracks.length > 0);
   enable('exclude', idle && chosen.length > 0);
@@ -358,6 +366,44 @@ function openBulk() {
   edit();
 }
 
+function storageWarning(message) {
+  byId('storage-warning').textContent = message;
+  byId('storage-warning').hidden = false;
+}
+
+async function restoreFolders() {
+  try {
+    library = await openLibrary();
+    const [collection, sources] = await Promise.all([library.get('collection'), library.get('sources')]);
+    if (sources?.folders.length) {
+      state.picked = sources.folders;
+      sourceId = sources.id;
+      updatePicked();
+      status('Папки восстановлены. Нажмите «Анализировать», чтобы прочитать источники.');
+    }
+    if (!collection) return;
+    const permission = await collection.queryPermission({ mode: 'readwrite' }).catch(() => 'denied');
+    if (permission === 'granted') await setCollection(collection);
+    else {
+      pendingCollection = collection;
+      byId('collection-label').textContent = `Подключить «${collection.name}»`;
+      status('Подтвердите доступ к коллекции или выберите другую папку.');
+    }
+  } catch {
+    storageWarning('Хранилище браузера недоступно. Выбор папок действует только в этой вкладке.');
+  }
+}
+
+async function rememberSources() {
+  sourceId = null;
+  if (!library) return;
+  const folders = state.picked.filter(handle => handle.kind === 'directory');
+  try {
+    const id = await library.saveSources(folders);
+    if (folders.length) sourceId = id;
+  } catch { storageWarning('Не удалось сохранить список папок в браузере.'); }
+}
+
 function updatePicked() {
   const folders = state.picked.filter(handle => handle.kind === 'directory').length;
   const files = state.picked.length - folders;
@@ -366,14 +412,19 @@ function updatePicked() {
 }
 
 async function addSources(handles) {
+  let addedFolder = false;
   for (const selected of handles) {
     let duplicate = false;
     for (const handle of state.picked) {
       if (handle.name === selected.name && await handle.isSameEntry(selected)) { duplicate = true; break; }
     }
-    if (!duplicate) state.picked.push(selected);
+    if (!duplicate) {
+      state.picked.push(selected);
+      if (selected.kind === 'directory') addedFolder = true;
+    }
   }
   updatePicked();
+  if (addedFolder) await rememberSources();
   status('Нажмите «Анализировать», чтобы прочитать источники.');
 }
 
@@ -387,11 +438,13 @@ function showSources() {
     form.append(option);
     return { handle, checkbox };
   });
-  showDialog('Источники', form, actions(action('Убрать выбранные', () => {
+  const controls = actions(action('Убрать выбранные', () => {
     dialog.close();
     run(async () => {
       const removed = items.filter(item => item.checkbox.checked).map(item => item.handle);
       state.picked = state.picked.filter(handle => !removed.includes(handle));
+      updatePicked();
+      if (removed.some(handle => handle.kind === 'directory')) await rememberSources();
       const remaining = [];
       for (const track of state.tracks) {
         let exclude = false;
@@ -402,21 +455,43 @@ function showSources() {
         else state.selected.delete(track);
       }
       state.tracks = remaining;
-      updatePicked();
       await replan();
       status(state.picked.length ? 'Список источников обновлён.' : 'Добавьте папку или файлы с музыкой.');
     });
-  })));
+  }));
+  if (sourceId) controls.append(action('Очистить индекс тегов', () => {
+    dialog.close();
+    run(async () => {
+      await library.saveIndex(sourceId, new Uint8Array());
+      status('Индекс очищен. При следующем анализе теги будут прочитаны из файлов.');
+    });
+  }, 'quiet'));
+  showDialog('Источники', form, controls);
 }
 
 async function scanHandles(handles, reserve = false) {
+  if (!reserve) {
+    for (const handle of handles) {
+      if (handle.kind !== 'directory') continue;
+      const access = await handle.requestPermission({ mode: 'read' }).catch(() => 'denied');
+      if (access !== 'granted') {
+        status(`Нет доступа к папке «${handle.name}». Повторите анализ или уберите папку из списка источников.`);
+        return;
+      }
+    }
+  }
   const { found, warnings } = await collectSources(handles, state.collection, reserve);
+  let index;
+  if (!reserve && sourceId) {
+    try { index = await library.loadIndex(sourceId); }
+    catch { storageWarning('Не удалось прочитать индекс. Теги будут прочитаны из файлов.'); }
+  }
   const tracks = [];
   if (found.length) {
     const engine = await audio();
-    for (const [index, source] of found.entries()) {
-      status(`Анализ ${index + 1} из ${found.length} · ${source.name}`);
-      const track = await engine.inspect(source);
+    for (const [position, source] of found.entries()) {
+      status(`Анализ ${position + 1} из ${found.length} · ${source.name}`);
+      const track = await engine.inspect(source, index);
       if (reserve) restoreStaged(track);
       else if (!track.error) {
         await fillKnownAlbum(track, state.collection);
@@ -425,16 +500,46 @@ async function scanHandles(handles, reserve = false) {
       tracks.push(track);
     }
   }
+  if (index?.changed && !warnings.length) {
+    try { await library.saveIndex(sourceId, index.encode()); }
+    catch { storageWarning('Не удалось сохранить индекс тегов в браузере.'); }
+  }
   state.tracks = tracks;
   state.selected = new Set(tracks.length ? [tracks[0]] : []);
   await replan();
   status(tracks.length ? `${reserve ? 'Партия открыта' : 'Анализ завершён'} · треков ${tracks.length}.` : 'Поддерживаемые аудиофайлы не найдены.');
+  if (index?.hits) byId('status').append(` Из индекса · ${index.hits}.`);
   if (warnings.length) details('Пропущенные источники', warnings);
 }
 
 async function chooseCollection() {
   const collection = await window.showDirectoryPicker({ id: 'music-sorter-collection', mode: 'readwrite' });
   if (state.collection && await state.collection.isSameEntry(collection)) return;
+  try { await library?.saveCollection(collection); }
+  catch { storageWarning('Не удалось запомнить коллекцию в браузере.'); }
+  await setCollection(collection);
+}
+
+async function reconnectCollection() {
+  const permission = await pendingCollection.requestPermission({ mode: 'readwrite' }).catch(() => 'denied');
+  if (permission === 'granted') await setCollection(pendingCollection);
+  else status('Нет доступа к коллекции. Повторите подключение или выберите папку заново.');
+}
+
+async function forgetCollection() {
+  try { await library?.saveCollection(null); }
+  catch { storageWarning('Не удалось удалить сохранённую коллекцию из настроек браузера.'); }
+  pendingCollection = null;
+  state.collection = null;
+  byId('collection-label').textContent = 'Выбрать коллекцию';
+  byId('choose-collection').removeAttribute('title');
+  for (const track of state.tracks) track.replacement = null;
+  await replan();
+  status('Коллекция отключена. Файлы остались на диске.');
+}
+
+async function setCollection(collection) {
+  pendingCollection = null;
   applyFields();
   state.collection = collection;
   byId('collection-label').textContent = `Коллекция · ${collection.name}`;
@@ -712,7 +817,9 @@ byId('add-files').addEventListener('click', () => run(async () => {
   await addSources(picked);
 }));
 byId('add-folder').addEventListener('click', () => run(async () => addSources([await window.showDirectoryPicker({ id: 'music-sorter-source', mode: 'read' })])));
-byId('choose-collection').addEventListener('click', () => run(chooseCollection));
+byId('choose-collection').addEventListener('click', () => run(pendingCollection ? reconnectCollection : chooseCollection));
+byId('another-collection').addEventListener('click', () => run(chooseCollection));
+byId('forget-collection').addEventListener('click', () => run(forgetCollection));
 byId('show-sources').addEventListener('click', showSources);
 byId('scan').addEventListener('click', () => run(() => scanHandles(state.picked)));
 byId('bulk').addEventListener('click', openBulk);
@@ -790,4 +897,5 @@ byId('import').addEventListener('click', () => run(async () => {
   confirmAction('Импорт в коллекцию', `Папка «${state.collection.name}»\nТреков к копированию · ${entries.length}${count}`, 'Подтвердить импорт',
     () => run(() => copyTracks(false, entries, useSafe)));
 }));
-updateControls();
+if (hasPickers) run(restoreFolders);
+else updateControls();

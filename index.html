@@ -45,6 +45,8 @@
           <span id="collection-label">Выбрать коллекцию</span>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg>
         </button>
+        <button id="another-collection" type="button" class="quiet" hidden>Выбрать другую…</button>
+        <button id="forget-collection" type="button" class="quiet" hidden>Забыть коллекцию</button>
         <button id="reserve" type="button" class="quiet" hidden>Открыть сохранённые копии…</button>
       </div>
       <div class="sources" role="group" aria-labelledby="sources-title">
@@ -73,6 +75,7 @@
       </div>
       <div class="action-info">
         <p id="status" role="status">Выберите папку коллекции и добавьте музыку.</p>
+        <p id="storage-warning" hidden></p>
         <p id="path" class="output-path"></p>
       </div>
     </section>
