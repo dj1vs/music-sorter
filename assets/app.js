@@ -98,6 +98,7 @@ function updateControls() {
   byId('stage').hidden = !safe.checked || !state.tracks.length;
   enable('safe', idle && hasReserve);
   enable('stage', idle && hasReserve && safe.checked && eligible.length > ready.length);
+  byId('stage').classList.toggle('primary', Boolean(state.collection && !ready.length && eligible.length));
   enable('import', idle && state.collection && (safe.checked ? ready.length : eligible.length));
   enable('editor-fields', editable);
   enable('single', editable && track);
@@ -153,7 +154,8 @@ function rowState(track, entry) {
   if (track.imported) return ['Импортирован', 'done'];
   if (entry.issue) return [entry.issue, 'alert'];
   if (entry.overwrite) return [readyStaged(track, entry) ? 'Копия готова · перезапись' : 'Перезапись разрешена', 'done'];
-  return [readyStaged(track, entry) ? 'Копия подготовлена' : 'Готов к импорту', 'done'];
+  if (readyStaged(track, entry)) return ['Копия подготовлена', 'done'];
+  return [safe.checked ? 'К подготовке' : 'Готов к импорту', 'done'];
 }
 
 function renderRows() {
@@ -187,7 +189,7 @@ function renderRows() {
     row.addEventListener('click', event => { if (event.target !== check) setSelection(event.ctrlKey || event.metaKey); });
     row.addEventListener('keydown', event => { if (event.key === 'Enter' && event.target === row) setSelection(false); });
     stateCell.addEventListener('dblclick', () => { if (!state.busy) openConflict(track); });
-    rowElements.set(track, { row, check });
+    rowElements.set(track, { row, check, stateCell });
     fragment.append(row);
   }
   rowList.replaceChildren(fragment);
@@ -714,7 +716,12 @@ byId('choose-collection').addEventListener('click', () => run(chooseCollection))
 byId('show-sources').addEventListener('click', showSources);
 byId('scan').addEventListener('click', () => run(() => scanHandles(state.picked)));
 byId('bulk').addEventListener('click', openBulk);
-byId('safe').addEventListener('change', updateControls);
+byId('safe').addEventListener('change', () => {
+  for (const [track, { stateCell }] of rowElements) {
+    stateCell.textContent = rowState(track, state.plan.get(track))[0];
+  }
+  updateControls();
+});
 byId('select-all').addEventListener('change', event => {
   state.selected = new Set(event.target.checked ? state.tracks : []);
   renderEditor();

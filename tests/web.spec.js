@@ -82,9 +82,12 @@ test('picks sources, edits, stages, reloads a batch and imports after confirmati
     const submit = page.getByRole('button', { name: 'Импортировать', exact: true });
     await expect(submit).toBeInViewport({ ratio: 1 });
     await expect(submit).toBeDisabled();
+    await expect(page.locator('.row-state')).toHaveText('К подготовке');
     await page.locator('#safe').uncheck();
     await expect(submit).toBeEnabled();
+    await expect(page.locator('.row-state')).toHaveText('Готов к импорту');
     await page.locator('#safe').check();
+    await expect(submit).toBeDisabled();
     await page.getByRole('button', { name: 'Подготовить копии' }).click();
     await expect(page.getByRole('status')).toHaveText('Подготовлено 1 · Ошибок 0');
     await expect(submit).toBeEnabled();

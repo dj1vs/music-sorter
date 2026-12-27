@@ -117,14 +117,7 @@ input[type=checkbox], input[type=radio] { margin: 0; accent-color: var(--ink); w
   inset: 4%;
   border: 1px solid var(--paper);
 }
-.sleeve .hex {
-  --floor: 10%;
-  --size: 67%;
-  background: linear-gradient(120deg, var(--ink) 50%, var(--paper) 50%);
-  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
-  color: #e8dfc7;
-}
-.sleeve .hex::before, .sleeve .hex::after, .sleeve .hex span { mix-blend-mode: difference; }
+.sleeve svg { width: 68%; fill: none; stroke: url(#print); stroke-width: 3.5; }
 
 /* Import */
 #catalog {
@@ -172,7 +165,7 @@ input[type=checkbox], input[type=radio] { margin: 0; accent-color: var(--ink); w
   min-height: 48px;
   padding-inline: .5em;
 }
-.setup svg { flex: none; width: 1.15em; height: 1.15em; fill: none; stroke: currentColor; stroke-width: 1.5; }
+.setup button svg { flex: none; width: 1.15em; height: 1.15em; fill: none; stroke: currentColor; stroke-width: 1.5; }
 #choose-collection {
   width: 100%;
   font-size: 1.2rem;
@@ -190,6 +183,7 @@ input[type=checkbox], input[type=radio] { margin: 0; accent-color: var(--ink); w
 .source-buttons, .actions { display: flex; gap: .65rem; }
 .source-buttons button, .actions button { flex: 1; }
 .actions { grid-area: actions; border-top: 1px solid var(--line); padding-top: 1.45rem; }
+#import:disabled { background: var(--wash); color: var(--muted); border-color: var(--line); opacity: 1; }
 .action-info { grid-area: info; margin-top: .65rem; }
 #status { color: var(--muted); font-style: italic; }
 .output-path { color: var(--accent); }
@@ -227,6 +221,10 @@ html:has(.has-tracks) { scroll-padding-top: 80px; }
 .has-tracks .actions button { flex: none; }
 .has-tracks #scan { margin-right: auto; }
 .has-tracks .setup button:not(.quiet) { min-height: 40px; font-size: 1rem; padding-inline: .8em; }
+.has-tracks #choose-collection { min-height: 40px; font-size: 1rem; }
+@media (min-width: 781px) {
+  .has-tracks .source-buttons button { flex: auto; white-space: nowrap; }
+}
 .toolbar, .editor-actions, .dialog-actions {
   display: flex;
   flex-wrap: wrap;
@@ -401,6 +399,8 @@ dialog::backdrop { background: #1d191463; }
   .brand { font-size: 1.23rem; gap: .35em; letter-spacing: .025em; }
   .brand .hex { --size: 24px; }
   .safe-toggle { font-size: .83rem; gap: .3em; }
+  #choose-collection { padding-inline: .7em; font-size: 1.1rem; }
+  .has-tracks .actions button:not(.quiet) { padding-inline: .45em; font-size: .92rem; }
   .toolbar, .editor-actions, .source-buttons, .actions { gap: .4rem; font-size: .92rem; }
   .setup .source-buttons button, .has-tracks .setup .source-buttons button { padding-inline: .2em; font-size: .92rem; gap: .3em; }
   .panel-heading { padding-inline: .4rem; }
@@ -411,4 +411,5 @@ dialog::backdrop { background: #1d191463; }
   .brand { font-size: 1rem; }
   .safe-toggle { font-size: .76rem; }
   .source-buttons svg { display: none; }
+  .formats span:first-child { letter-spacing: .05em; word-spacing: normal; }
 }
