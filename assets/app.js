@@ -106,7 +106,7 @@ function updateControls() {
   byId('forget-collection').hidden = !state.collection && !pendingCollection;
   enable('show-sources', idle && state.picked.length > 0);
   enable('scan', idle && !pendingCollection && state.picked.length > 0);
-  enable('bulk', idle && state.tracks.some(item => !item.error && !item.imported));
+  enable('bulk', idle && (!state.tracks.length || state.tracks.some(item => !item.error && !item.imported)));
   enable('structure', idle && state.tracks.length > 0);
   enable('exclude', idle && chosen.length > 0);
   enable('select-all', idle && state.tracks.length > 0);
@@ -258,13 +258,66 @@ function applyFields() {
   }
 }
 
-function openBulk() {
+function startBulk(form) {
+  form.querySelector('.bulk-scope').remove();
+  form.querySelector('fieldset').remove();
+  const hints = {
+    genre: 'Найдите разные написания одного жанра и выберите общее название.',
+    rename: 'Замените точное название жанра во всех подходящих треках.',
+    artist: 'Сравните похожие имена исполнителей и объедините выбранные варианты.',
+  };
+  let mode;
+  const modes = form.querySelectorAll('[data-mode]');
+  for (const button of modes) button.onclick = () => {
+    mode = button.dataset.mode;
+    for (const item of modes) item.setAttribute('aria-pressed', String(item === button));
+    form.querySelector('.bulk-hint').textContent = hints[mode];
+  };
+  form.querySelector('.bulk-hint').textContent = 'Выберите вид правки. Перед применением вы увидите список изменений.';
+  const sources = text('p', '');
+  const analyze = action('Анализировать', () => {
+    dialog.close();
+    run(async () => {
+      await scanHandles(state.picked);
+      if (!dialog.open && state.tracks.some(track => !track.error)) openBulk(mode);
+    });
+  }, 'primary');
+  const refresh = () => {
+    sources.textContent = state.picked.length
+      ? 'Источники · ' + byId('show-sources').textContent
+      : 'Добавьте папку или файлы для правки. Папка коллекции служит для импорта.';
+    if (pendingCollection) sources.textContent = 'Чтобы исключить коллекцию из анализа, подтвердите доступ к ней.';
+    analyze.disabled = !state.picked.length || Boolean(pendingCollection);
+  };
+  const pick = picker => () => run(async () => {
+    await picker();
+    refresh();
+  });
+  if (hasPickers) {
+    const controls = actions(action('Добавить папку', pick(pickFolder)), action('Добавить файлы', pick(pickFiles)), analyze);
+    if (pendingCollection) {
+      const reconnect = action(`Подключить «${pendingCollection.name}»`, () => run(async () => {
+        await reconnectCollection();
+        reconnect.hidden = !pendingCollection;
+        refresh();
+        if (pendingCollection) sources.textContent = byId('status').textContent;
+      }));
+      controls.prepend(reconnect);
+    }
+    refresh();
+    form.append(sources, controls);
+  } else form.append(text('p', byId('unsupported').textContent));
+  showDialog('Массовая правка', form);
+}
+
+function openBulk(initialMode) {
+  const form = byId('bulk-template').content.firstElementChild.cloneNode(true);
+  if (!state.tracks.length) return startBulk(form);
   const current = selectedOne();
   if (fields.some(key => byId(key).value !== (current?.tags[key] ?? ''))) {
     showDialog('Редактор тегов', text('p', 'Сначала нажмите «Применить» в редакторе, чтобы учесть введённые правки.'));
     return;
   }
-  const form = byId('bulk-template').content.firstElementChild.cloneNode(true);
   const { onlySelected, original, group, extra, replacement } = form.elements;
   const members = form.querySelector('.bulk-members');
   const hint = form.querySelector('.bulk-hint');
@@ -377,6 +430,7 @@ function openBulk() {
         actions(action('Нет, вернуться', edit), confirm));
     } catch (problem) { error.textContent = problem.message; }
   };
+  if (initialMode) setup(initialMode);
   edit();
 }
 
@@ -825,19 +879,26 @@ async function offerSavedCopies() {
 if (hasReserve) offerSavedCopies();
 byId('unsupported').hidden = hasPickers;
 if (!hasReserve) byId('direct').checked = true;
-byId('add-files').addEventListener('click', () => run(async () => {
+async function pickFiles() {
   const picked = await window.showOpenFilePicker({ multiple: true, id: 'music-sorter-files', types: [
     { description: 'Аудиофайлы', accept: { 'audio/*': FORMATS } },
   ] });
   await addSources(picked);
-}));
-byId('add-folder').addEventListener('click', () => run(async () => addSources([await window.showDirectoryPicker({ id: 'music-sorter-source', mode: 'read' })])));
+}
+
+async function pickFolder() {
+  const folder = await window.showDirectoryPicker({ id: 'music-sorter-source', mode: 'read' });
+  await addSources([folder]);
+}
+
+byId('add-files').addEventListener('click', () => run(pickFiles));
+byId('add-folder').addEventListener('click', () => run(pickFolder));
 byId('choose-collection').addEventListener('click', () => run(pendingCollection ? reconnectCollection : chooseCollection));
 byId('another-collection').addEventListener('click', () => run(chooseCollection));
 byId('forget-collection').addEventListener('click', () => run(forgetCollection));
 byId('show-sources').addEventListener('click', showSources);
 byId('scan').addEventListener('click', () => run(() => scanHandles(state.picked)));
-byId('bulk').addEventListener('click', openBulk);
+byId('bulk').addEventListener('click', () => openBulk());
 document.querySelector('.import-mode').addEventListener('change', () => {
   for (const [track, { stateCell }] of rowElements) {
     stateCell.textContent = rowState(track, state.plan.get(track))[0];
